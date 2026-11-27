@@ -1,6 +1,8 @@
 # 🩺 Clinical Simulation Suite (AI Patient Simulator)
 
-An advanced, interactive clinical training platform bootstrapped with [Next.js](https://nextjs.org/) and powered by **Google Gemini AI**. This suite is designed for medical students and healthcare practitioners to hone their patient consultation, history taking, and diagnostic skills by engaging in realistic dialogues with AI-simulated patient cases.
+**A bilingual AI patient simulation project from my AI & Healthcare work at IIIT Naya Raipur.**
+
+This public implementation uses Next.js, React, TypeScript and Gemini, with a local mock mode for trying the interface without an API key. This suite is designed for medical students and healthcare practitioners to hone their patient consultation, history taking, and diagnostic skills by engaging in realistic dialogues with AI-simulated patient cases.
 
 ---
 
@@ -41,6 +43,8 @@ After concluding a consultation, the system evaluates the clinician's performanc
 ### 1. Install Dependencies
 Clone the repository and install the project dependencies:
 ```bash
+git clone https://github.com/KeyToCoding/ai-patient-simulator.git
+cd ai-patient-simulator
 npm install
 ```
 
@@ -54,6 +58,10 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000) with your browser to start the simulation.
 
 ---
+
+## Scope
+
+Patient cases and vitals are simulated. Feedback is a training aid, not a clinically validated assessment or medical advice. Mock mode demonstrates the interface without live model inference.
 
 ## 👨‍💻 Author
 
