@@ -1,65 +1,132 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { NextRequest, NextResponse } from "next/server";
-import { processChatRequest } from "@/backend/chatService";
+import { PATIENTS } from "@/db/patients";
+import {
+  ChatServiceError,
+  processChatRequest,
+  type ChatRequestParams,
+  type ChatResponseResult,
+} from "@/backend/chatService";
+import {
+  ChatRequestError,
+  readJsonBody,
+  validateChatRequest,
+} from "@/backend/chatValidation";
 
-export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const { 
-      messages, 
-      patientName = "Jane Cohen", 
-      patientAge = 65, 
-      patientGender = "Female",
-      patientComplaint = "Visible Hematuria",
-      patientHistory = "Noticed bright red urine this morning.",
-      patientRegion = "North America"
-    } = body;
+type ChatProcessor = (
+  params: ChatRequestParams,
+) => Promise<ChatResponseResult>;
 
-    if (!messages || !Array.isArray(messages) || messages.length === 0) {
-      return NextResponse.json({ error: "Missing or invalid messages array" }, { status: 400 });
-    }
-
-    const apiKey = req.headers.get("x-api-key") || process.env.GEMINI_API_KEY || undefined;
-
-    const result = await processChatRequest({
-      messages,
-      patientName,
-      patientAge,
-      patientGender,
-      patientComplaint,
-      patientHistory,
-      patientRegion,
-      apiKey,
-    });
-
-    return NextResponse.json(result);
-  } catch (error: any) {
-    console.error("Gemini API error:", error);
-    
-    // Attempt to list available models to help the user diagnose which models their API key has access to
-    let availableModelsStr = "";
-    try {
-      const apiKey = req.headers.get("x-api-key") || process.env.GEMINI_API_KEY;
-      if (apiKey && apiKey !== "MOCK_MODE_KEY") {
-        const modelsRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`
-        );
-        if (modelsRes.ok) {
-          const modelsData = await modelsRes.json();
-          const names = modelsData.models?.map((m: any) => m.name.replace("models/", "")) || [];
-          if (names.length > 0) {
-            availableModelsStr = " | Available models for your API key: " + names.join(", ");
-          }
-        }
-      }
-    } catch (listErr: any) {
-      console.warn("Failed to list models for diagnostic:", listErr.message);
-    }
-
-    return NextResponse.json(
-      { error: (error.message || "Internal Server Error during chat generation") + availableModelsStr },
-      { status: 500 }
-    );
-  }
+interface ChatHandlerDependencies {
+  isLiveModeEnabled: () => boolean;
+  getApiKey: () => string | undefined;
+  processRequest: ChatProcessor;
 }
+
+export function isLiveModeEnabled(
+  configuredValue = process.env.GEMINI_LIVE_ENABLED,
+): boolean {
+  return configuredValue === "true";
+}
+
+function jsonResponse(
+  body: object,
+  status = 200,
+): Response {
+  return Response.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+function serviceErrorResponse(error: ChatServiceError): Response {
+  const statuses: Record<ChatServiceError["code"], number> = {
+    invalid_request: 400,
+    missing_credentials: 503,
+    provider_auth: 502,
+    rate_limited: 429,
+    provider_timeout: 504,
+    provider_unavailable: 503,
+    provider_error: 502,
+    empty_response: 502,
+    aborted: 499,
+  };
+
+  return jsonResponse(
+    { error: error.message, code: error.code },
+    statuses[error.code],
+  );
+}
+
+export function createChatPostHandler(
+  dependencies: ChatHandlerDependencies = {
+    isLiveModeEnabled,
+    getApiKey: () => process.env.GEMINI_API_KEY,
+    processRequest: processChatRequest,
+  },
+): (request: Request) => Promise<Response> {
+  return async (request) => {
+    try {
+      const body = await readJsonBody(request);
+      const validated = validateChatRequest(body, PATIENTS);
+
+      if (
+        validated.mode === "live" &&
+        !dependencies.isLiveModeEnabled()
+      ) {
+        return jsonResponse(
+          {
+            error: "Live Gemini mode is disabled by server configuration.",
+            code: "live_mode_disabled",
+          },
+          503,
+        );
+      }
+
+      const apiKey =
+        validated.mode === "live" ? dependencies.getApiKey() : undefined;
+
+      if (validated.mode === "live" && !apiKey) {
+        return jsonResponse(
+          {
+            error: "Live mode is unavailable because GEMINI_API_KEY is not configured on the server.",
+            code: "missing_credentials",
+          },
+          503,
+        );
+      }
+
+      const result = await dependencies.processRequest({
+        ...validated,
+        apiKey,
+        signal: request.signal,
+      });
+
+      return jsonResponse(result);
+    } catch (error) {
+      if (error instanceof ChatRequestError) {
+        return jsonResponse(
+          { error: error.message, code: error.code },
+          error.status,
+        );
+      }
+      if (error instanceof ChatServiceError) {
+        return serviceErrorResponse(error);
+      }
+      return jsonResponse(
+        {
+          error: "The consultation could not be completed. Try again later.",
+          code: "internal_error",
+        },
+        500,
+      );
+    }
+  };
+}
+
+export function GET(): Response {
+  return jsonResponse({
+    liveModeEnabled: isLiveModeEnabled(),
+  });
+}
+
+export const POST = createChatPostHandler();
 

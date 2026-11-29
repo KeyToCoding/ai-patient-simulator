@@ -1,13 +1,18 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useSyncExternalStore,
+} from "react";
 import { Send, Mic, Volume2, VolumeX, AlertCircle, PlayCircle, Loader2 } from "lucide-react";
 import { Message } from "@/frontend/types";
 
 interface ChatInterfaceProps {
   messages: Message[];
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string) => Promise<boolean>;
   isTyping: boolean;
   onCompleteSimulation: () => void;
   voiceEnabled: boolean;
@@ -18,6 +23,40 @@ interface ChatInterfaceProps {
   setSpeechLang: (lang: "en-IN" | "hi-IN") => void;
   selectedVoiceName: string;
 }
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<ArrayLike<SpeechRecognitionAlternativeLike>>;
+}
+
+interface SpeechRecognitionErrorLike {
+  error: string;
+}
+
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorLike) => void) | null;
+  onend: (() => void) | null;
+}
+
+interface SpeechRecognitionWindow extends Window {
+  SpeechRecognition?: new () => SpeechRecognitionLike;
+  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+}
+
+const subscribeToSpeechPlayback = () => () => {};
+const getSpeechPlaybackSupport = () =>
+  typeof window !== "undefined" && "speechSynthesis" in window;
 
 export default function ChatInterface({
   messages,
@@ -35,8 +74,15 @@ export default function ChatInterface({
   const [inputText, setInputText] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [recordingError, setRecordingError] = useState<string | null>(null);
+  const speechPlaybackSupported = useSyncExternalStore(
+    subscribeToSpeechPlayback,
+    getSpeechPlaybackSupport,
+    () => false,
+  );
   const chatEndRef = useRef<HTMLDivElement>(null);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const recordingRequestedRef = useRef(false);
+  const lastTranscriptRef = useRef("");
 
   // Auto-scroll to bottom of chat
   useEffect(() => {
@@ -48,7 +94,8 @@ export default function ChatInterface({
     if (typeof window !== "undefined") {
       try {
         const SpeechRecognition =
-          (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+          (window as SpeechRecognitionWindow).SpeechRecognition ||
+          (window as SpeechRecognitionWindow).webkitSpeechRecognition;
         
         if (SpeechRecognition) {
           const rec = new SpeechRecognition();
@@ -57,81 +104,111 @@ export default function ChatInterface({
           rec.lang = speechLang; // Dynamically set English (India) or Hindi (India)
 
           rec.onstart = () => {
+            recordingRequestedRef.current = true;
             setIsRecording(true);
             setRecordingError(null);
+            lastTranscriptRef.current = "";
           };
 
-          rec.onresult = (event: any) => {
-            const transcript = event.results[0][0].transcript;
-            if (transcript) {
-              setInputText((prev) => (prev ? prev + " " + transcript : transcript));
+          rec.onresult = (event: SpeechRecognitionEventLike) => {
+            const transcript = event.results[0]?.[0]?.transcript.trim();
+            if (transcript && transcript !== lastTranscriptRef.current) {
+              lastTranscriptRef.current = transcript;
+              setInputText((prev) => (prev ? `${prev} ${transcript}` : transcript));
             }
           };
 
-          rec.onerror = (event: any) => {
-            console.error("Speech recognition error:", event.error);
-            if (event.error === "not-allowed") {
-              setRecordingError("Microphone permission denied.");
-            } else {
-              setRecordingError(`Error: ${event.error}`);
-            }
+          rec.onerror = (event) => {
+            const message =
+              event.error === "not-allowed" || event.error === "service-not-allowed"
+                ? "Microphone permission was denied. You can continue by typing."
+                : event.error === "no-speech"
+                  ? "No speech was detected. Try again or type your message."
+                  : "Speech recognition failed. You can continue by typing.";
+            recordingRequestedRef.current = false;
+            setRecordingError(message);
             setIsRecording(false);
           };
 
           rec.onend = () => {
+            recordingRequestedRef.current = false;
             setIsRecording(false);
           };
 
           recognitionRef.current = rec;
         }
-      } catch (err: any) {
-        console.error("Failed to initialize Speech Recognition:", err);
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? `Speech recognition could not be initialized: ${error.message}`
+            : "Speech recognition could not be initialized. You can continue by typing.";
+        window.setTimeout(() => setRecordingError(message), 0);
       }
     }
 
     return () => {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch {
-          // ignore
-        }
-      }
+      recordingRequestedRef.current = false;
+      recognitionRef.current?.abort();
+      recognitionRef.current = null;
     };
   }, [speechLang]);
 
-  const handleStartRecording = (e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined") window.speechSynthesis?.cancel();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!voiceEnabled && typeof window !== "undefined") {
+      window.speechSynthesis?.cancel();
+    }
+  }, [voiceEnabled]);
+
+  const handleStartRecording = () => {
     if (!recognitionRef.current) {
-      setRecordingError("Speech recognition is not supported or blocked in this context.");
+      setRecordingError(
+        "Speech recognition is not supported in this browser. You can continue by typing.",
+      );
       return;
     }
+    if (recordingRequestedRef.current) return;
     try {
+      recordingRequestedRef.current = true;
       recognitionRef.current.start();
-    } catch (err) {
-      console.error(err);
+    } catch {
+      recordingRequestedRef.current = false;
+      setRecordingError("Unable to start speech recognition. Please try again.");
     }
   };
 
-  const handleStopRecording = (e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
-    if (recognitionRef.current && isRecording) {
+  const handleStopRecording = () => {
+    if (recognitionRef.current && recordingRequestedRef.current) {
       try {
         recognitionRef.current.stop();
-      } catch (err) {
-        console.error(err);
+      } catch {
+        recordingRequestedRef.current = false;
+        setRecordingError("Unable to stop speech recognition.");
       }
     }
   };
 
-  const handleSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inputText.trim()) return;
-    onSendMessage(inputText.trim());
-    setInputText("");
+  const handleRecordingToggle = () => {
+    if (isRecording) {
+      handleStopRecording();
+    } else {
+      handleStartRecording();
+    }
   };
 
-  const speakText = useCallback((text: string) => {
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inputText.trim()) return;
+    const sent = await onSendMessage(inputText.trim());
+    if (sent) setInputText("");
+  };
+
+  const speakText = useCallback((text: string): boolean => {
     try {
       if (typeof window !== "undefined" && window.speechSynthesis) {
         // Cancel any ongoing speech
@@ -146,7 +223,7 @@ export default function ChatInterface({
         const isMale = patientGender.toLowerCase() === "male";
         const voices = window.speechSynthesis.getVoices();
 
-        let chosenVoice = null;
+        let chosenVoice: SpeechSynthesisVoice | undefined;
 
         // 1. Try to find the user's explicitly selected voice first
         if (selectedVoiceName) {
@@ -204,18 +281,31 @@ export default function ChatInterface({
         utterance.rate = 0.92; // Slightly slower speed for older patients
         
         window.speechSynthesis.speak(utterance);
+        return true;
       }
-    } catch (err) {
-      console.error("Speech synthesis failed:", err);
+    } catch {
+      return false;
     }
+    return false;
   }, [patientGender, selectedVoiceName]);
+
+  const handleSpeakText = (text: string) => {
+    if (!speakText(text)) {
+      setRecordingError("Speech playback failed. You can continue by reading the text.");
+    }
+  };
 
   // Speaks out the last message if it's from the patient and voice is enabled
   useEffect(() => {
     if (messages.length > 0 && voiceEnabled) {
       const lastMessage = messages[messages.length - 1];
       if (lastMessage.sender === "patient") {
-        speakText(lastMessage.text);
+        const timer = window.setTimeout(() => {
+          if (!speakText(lastMessage.text)) {
+            setRecordingError("Speech playback failed. You can continue by reading the text.");
+          }
+        }, 0);
+        return () => window.clearTimeout(timer);
       }
     }
   }, [messages, voiceEnabled, speakText]);
@@ -223,62 +313,93 @@ export default function ChatInterface({
   const firstName = patientName.split(" ")[0];
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col h-full overflow-hidden">
-      {/* Chat Header */}
-      <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center">
-        <div>
-          <h3 className="font-semibold text-slate-800 dark:text-slate-100 flex items-center">
-            <span className="w-2.5 h-2.5 rounded-full bg-teal-500 mr-2 animate-pulse"></span>
-            Consultation Channel
+    <section aria-label={`Consultation with ${patientName}`} className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <header className="flex shrink-0 flex-col gap-3 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="min-w-0 sm:flex-1">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-40 motion-reduce:animate-none"></span>
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-teal-700 dark:bg-teal-400"></span>
+            </span>
+            Consultation workspace
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Speak or type questions. {firstName} responds in English or Hindi/Hinglish.
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+            Text or speak with {firstName}. English and Hindi/Hinglish are supported.
           </p>
         </div>
-        <div className="flex items-center space-x-2">
-          {/* Voice toggle */}
+        <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
           <button
+            type="button"
             onClick={() => setVoiceEnabled(!voiceEnabled)}
-            className={`p-2 rounded-xl border transition-all ${
+            aria-pressed={voiceEnabled}
+            aria-label={
+              !speechPlaybackSupported
+                ? "Speech playback is unavailable in this browser"
+                : voiceEnabled
+                  ? "Turn off spoken patient replies"
+                  : "Turn on spoken patient replies"
+            }
+            disabled={!speechPlaybackSupported}
+            className={`flex min-h-10 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
               voiceEnabled
-                ? "bg-teal-50 dark:bg-teal-950/30 border-teal-200 dark:border-teal-900/50 text-teal-600 dark:text-teal-400"
-                : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400"
+                ? "border-teal-200 bg-teal-50 text-teal-900 dark:border-teal-900 dark:bg-teal-950/50 dark:text-teal-200"
+                : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             }`}
-            title={voiceEnabled ? "Voice output enabled" : "Voice output disabled"}
           >
-            {voiceEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            {!speechPlaybackSupported ? (
+              <VolumeX className="h-4 w-4" aria-hidden="true" />
+            ) : voiceEnabled ? (
+              <Volume2 className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <VolumeX className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">
+              {!speechPlaybackSupported
+                ? "Voice unavailable"
+                : voiceEnabled
+                  ? "Voice replies on"
+                  : "Voice replies off"}
+            </span>
+            <span className="sm:hidden">
+              {!speechPlaybackSupported
+                ? "Unavailable"
+                : voiceEnabled
+                  ? "Voice on"
+                  : "Voice off"}
+            </span>
           </button>
-
-          {/* End Simulation Button */}
           <button
+            type="button"
             onClick={onCompleteSimulation}
-            className="bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 text-xs px-3.5 py-2 rounded-xl font-semibold transition-colors flex items-center space-x-1"
+            disabled={isTyping}
+            className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-rose-900 dark:hover:bg-rose-950/40 dark:hover:text-rose-200"
           >
-            <span>Complete Consultation</span>
+            Complete consultation
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Chat Messages */}
-      <div className="flex-1 p-6 overflow-y-auto space-y-4 bg-slate-50/50 dark:bg-slate-950/10">
+      <div
+        className="flex-1 space-y-4 overflow-y-auto bg-slate-50/80 p-3 dark:bg-slate-950/40 sm:space-y-5 sm:p-5"
+        role="log"
+        aria-label="Consultation messages"
+        aria-relevant="additions text"
+      >
         {messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center space-y-3 p-6">
-            <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/30 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-              <Volume2 className="w-6 h-6" />
+          <div className="flex h-full min-h-[220px] flex-col items-center justify-center px-4 py-8 text-center">
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200">
+              <Volume2 className="h-6 w-6" aria-hidden="true" />
             </div>
-            <div className="max-w-sm">
-              <p className="font-semibold text-slate-700 dark:text-slate-200 text-sm">
-                No conversation started
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Begin the consultation in English or Hindi (e.g. &quot;Apne symptoms ke baare me batayein&quot;).
-              </p>
-            </div>
+            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Start the consultation</h4>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              Ask {firstName} about their symptoms, or start with a greeting. You can type in English, Hindi, or Hinglish.
+            </p>
             <button
+              type="button"
               onClick={() => onSendMessage(`Hello Mr${patientGender === "Male" ? "" : "s"}. ${firstName}, I'm your doctor today. What brings you in?`)}
-              className="mt-2 text-xs bg-teal-600 hover:bg-teal-700 text-white font-medium px-4 py-2 rounded-xl shadow-sm transition-colors"
+              className="mt-4 min-h-10 rounded-lg bg-teal-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-teal-900 dark:bg-teal-700 dark:hover:bg-teal-600"
             >
-              Send Standard Greeting
+              Send standard greeting
             </button>
           </div>
         ) : (
@@ -287,152 +408,163 @@ export default function ChatInterface({
               key={msg.id}
               className={`flex ${msg.sender === "doctor" ? "justify-end" : "justify-start"}`}
             >
-              <div
-                className={`max-w-[80%] rounded-2xl p-4 shadow-sm relative group ${
+              <article
+                className={`w-fit max-w-[92%] break-words rounded-2xl px-3.5 py-3 shadow-sm sm:max-w-[82%] sm:px-4 ${
                   msg.sender === "doctor"
-                    ? "bg-teal-600 text-white rounded-tr-none"
-                    : "bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-100 dark:border-slate-700/50 rounded-tl-none"
+                    ? "rounded-tr-md bg-teal-800 text-white dark:bg-teal-700"
+                    : "rounded-tl-md border border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 }`}
               >
-                {/* Voice play button for patient messages */}
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                  <span className={`text-[10px] font-bold uppercase tracking-wide ${
+                    msg.sender === "doctor" ? "text-teal-100" : "text-slate-600 dark:text-slate-300"
+                  }`}>
+                    {msg.sender === "doctor"
+                      ? "Doctor · Dr. Card"
+                      : `${msg.isMock ? "Mock patient" : "Patient"} · ${firstName}`}
+                  </span>
+                  <time
+                    className={`text-[10px] tabular-nums ${
+                      msg.sender === "doctor" ? "text-teal-100/90" : "text-slate-500 dark:text-slate-400"
+                    }`}
+                    dateTime={new Date(msg.timestamp).toISOString()}
+                  >
+                    {new Date(msg.timestamp).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                </div>
+                <p className="whitespace-pre-line text-sm leading-relaxed [overflow-wrap:anywhere]">{msg.text}</p>
                 {msg.sender === "patient" && (
                   <button
-                    onClick={() => speakText(msg.text)}
-                    className="absolute -right-8 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 transition-opacity"
-                    title="Speak text"
+                    type="button"
+                    onClick={() => handleSpeakText(msg.text)}
+                    disabled={!speechPlaybackSupported}
+                    className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-[10px] font-semibold text-teal-800 transition-colors hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-slate-700"
+                    aria-label={
+                      speechPlaybackSupported
+                        ? `Play ${firstName}'s reply aloud`
+                        : "Speech playback is unavailable in this browser"
+                    }
                   >
-                    <PlayCircle className="w-5 h-5" />
+                    <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                    {speechPlaybackSupported ? "Play reply" : "Playback unavailable"}
                   </button>
                 )}
-                <p className="text-sm leading-relaxed whitespace-pre-line">{msg.text}</p>
-                <span
-                  className={`block text-[10px] mt-1.5 text-right ${
-                    msg.sender === "doctor"
-                      ? "text-teal-100/75"
-                      : "text-slate-400 dark:text-slate-500"
-                  }`}
-                >
-                  {msg.sender === "doctor" ? "Dr. Card" : "Patient"} •{" "}
-                  {new Date(msg.timestamp).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
-              </div>
+              </article>
             </div>
           ))
         )}
 
-        {/* AI Typing Indicator */}
         {isTyping && (
-          <div className="flex justify-start">
-            <div className="bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-100 dark:border-slate-700/50 rounded-2xl rounded-tl-none p-4 shadow-sm flex items-center space-x-2">
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">{firstName} is thinking</span>
-              <div className="flex space-x-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "0ms" }}></span>
-                <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "150ms" }}></span>
-                <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "300ms" }}></span>
-              </div>
+          <div className="flex justify-start" role="status" aria-live="polite">
+            <div className="flex items-center gap-2 rounded-2xl rounded-tl-md border border-slate-200 bg-white px-4 py-3 text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              <Loader2 className="h-4 w-4 animate-spin text-teal-700 dark:text-teal-300" aria-hidden="true" />
+              <span className="text-xs font-medium">{firstName} is preparing a response</span>
             </div>
           </div>
         )}
         <div ref={chatEndRef} />
       </div>
 
-      {/* Recording Error Alert */}
       {recordingError && (
-        <div className="px-6 py-2 bg-red-50 dark:bg-red-950/20 text-red-600 dark:text-red-400 text-xs border-t border-red-100 dark:border-red-900/30 flex items-center">
-          <AlertCircle className="w-3.5 h-3.5 mr-1.5" />
+        <div role="alert" className="flex items-center gap-2 border-t border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{recordingError}</span>
           <button
+            type="button"
             onClick={() => setRecordingError(null)}
-            className="ml-auto hover:underline font-medium"
+            className="ml-auto min-h-8 rounded px-2 font-semibold underline underline-offset-2"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Chat Input Area */}
-      <div className="p-4 bg-slate-50 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-800">
-        <form onSubmit={handleSend} className="flex items-center space-x-3">
-          {/* Hold to Speak Button */}
+      <div className="shrink-0 border-t border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900 sm:p-4">
+        <form onSubmit={handleSend} className="flex items-center gap-1.5 sm:gap-2">
           <button
-            onMouseDown={handleStartRecording}
-            onMouseUp={handleStopRecording}
-            onMouseLeave={handleStopRecording}
-            onTouchStart={handleStartRecording}
-            onTouchEnd={handleStopRecording}
-            className={`p-3.5 rounded-xl border transition-all flex items-center justify-center ${
+            type="button"
+            onClick={handleRecordingToggle}
+            disabled={isTyping}
+            aria-pressed={isRecording}
+            aria-label={isRecording ? "Stop microphone input" : `Start microphone input in ${speechLang === "hi-IN" ? "Hindi" : "English"}`}
+            aria-describedby="microphone-help"
+            title={isRecording ? "Stop microphone input" : "Start microphone input"}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               isRecording
-                ? "bg-rose-500 border-rose-500 text-white animate-pulse scale-105 shadow-md shadow-rose-200 dark:shadow-rose-950/30"
-                : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 hover:text-teal-600 dark:hover:text-teal-400 hover:border-teal-200 dark:hover:border-teal-800"
+                ? "border-rose-600 bg-rose-600 text-white motion-safe:animate-pulse"
+                : "border-slate-300 bg-white text-slate-700 hover:border-teal-600 hover:text-teal-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-teal-500 dark:hover:text-teal-300"
             }`}
-            title={`Hold to Speak (Accent: ${speechLang === "hi-IN" ? "Hindi" : "English India"})`}
           >
-            {isRecording ? <Loader2 className="w-5 h-5 animate-spin" /> : <Mic className="w-5 h-5" />}
+            {isRecording ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Mic className="h-5 w-5" aria-hidden="true" />}
           </button>
 
-          {/* Accent Toggle Pill */}
-          <div className="flex bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-1 text-xs">
+          <div className="flex h-11 shrink-0 items-center rounded-xl border border-slate-300 bg-slate-50 p-1 dark:border-slate-600 dark:bg-slate-800" role="group" aria-label="Microphone language">
             <button
               type="button"
               onClick={() => setSpeechLang("en-IN")}
-              className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+              aria-pressed={speechLang === "en-IN"}
+              className={`h-9 min-w-9 rounded-lg px-2 text-xs font-bold transition-colors ${
                 speechLang === "en-IN"
-                  ? "bg-teal-600 text-white shadow-sm"
-                  : "text-slate-400 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  ? "bg-teal-800 text-white shadow-sm"
+                  : "text-slate-700 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-700"
               }`}
-              title="Set mic accent to English (India)"
+              title="Microphone language: English"
             >
               EN
             </button>
             <button
               type="button"
               onClick={() => setSpeechLang("hi-IN")}
-              className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+              aria-pressed={speechLang === "hi-IN"}
+              className={`h-9 min-w-9 rounded-lg px-2 text-xs font-bold transition-colors ${
                 speechLang === "hi-IN"
-                  ? "bg-teal-600 text-white shadow-sm"
-                  : "text-slate-450 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  ? "bg-teal-800 text-white shadow-sm"
+                  : "text-slate-700 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-700"
               }`}
-              title="Set mic accent to Hindi (India)"
+              title="Microphone language: Hindi"
             >
               HI
             </button>
           </div>
 
-          {/* Text Input */}
+          <label htmlFor="consultation-message" className="sr-only">Message to {firstName}</label>
           <input
+            id="consultation-message"
             type="text"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             disabled={isTyping}
             placeholder={
               isRecording
-                ? `Listening in ${speechLang === "hi-IN" ? "Hindi" : "English India"}...`
-                : `Ask ${firstName} a question (Hindi/English)...`
+                ? `Listening in ${speechLang === "hi-IN" ? "Hindi" : "English"}...`
+                : "Ask a question..."
             }
-            className="flex-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-sm rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all placeholder-slate-400 dark:placeholder-slate-500"
+            className="h-11 min-w-0 flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm text-slate-900 placeholder:text-slate-500 focus:border-teal-700 disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-400 sm:px-4"
           />
 
-          {/* Send Button */}
           <button
             type="submit"
             disabled={isTyping || !inputText.trim()}
-            className="bg-teal-600 hover:bg-teal-700 disabled:bg-slate-100 disabled:dark:bg-slate-800 disabled:text-slate-300 disabled:dark:text-slate-600 text-white font-medium p-3.5 rounded-xl transition-all shadow-sm flex items-center justify-center"
+            aria-label="Send message"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-800 text-white shadow-sm transition-colors hover:bg-teal-900 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 dark:bg-teal-700 dark:hover:bg-teal-600 dark:disabled:bg-slate-700 dark:disabled:text-slate-400"
           >
-            <Send className="w-5 h-5" />
+            <Send className="h-5 w-5" aria-hidden="true" />
           </button>
         </form>
-        <div className="mt-2 text-center flex justify-between items-center px-1">
-          <span className="text-[10px] text-slate-400 dark:text-slate-500">
-            Tip: Press HI to speak in Hindi/Hinglish. Microphone requires a secure domain (e.g. localhost).
+        <div className="mt-2 flex items-center justify-between gap-2 px-1 text-[10px] leading-relaxed text-slate-600 dark:text-slate-400">
+          <span id="microphone-help" className="min-w-0">
+            {isRecording
+              ? `Listening in ${speechLang === "hi-IN" ? "Hindi" : "English"}… Select the microphone again to stop.`
+              : "Microphone may require permission and a secure connection. Text is always available."}
           </span>
-          <span className="text-[10px] font-semibold text-teal-600 dark:text-teal-400">
-            Active patient: {firstName} ({patientGender})
+          <span className="hidden shrink-0 font-medium sm:inline">
+            {firstName} · {patientGender}
           </span>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

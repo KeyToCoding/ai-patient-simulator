@@ -1,13 +1,14 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { Settings, RefreshCw, Clock, Stethoscope, ChevronRight, AlertCircle, ToggleLeft, ToggleRight } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { Settings, RefreshCw, Clock, Stethoscope, AlertCircle, ToggleLeft, ToggleRight, X } from "lucide-react";
 import PatientFile from "@/frontend/components/PatientFile";
 import ChatInterface from "@/frontend/components/ChatInterface";
 import FeedbackDashboard from "@/frontend/components/FeedbackDashboard";
 import { Message, WebVoice } from "@/frontend/types";
 import { PATIENTS } from "@/db/patients";
+
+const getCurrentTimestamp = () => Date.now();
 
 export default function Home() {
   const [viewMode, setViewMode] = useState<"simulation" | "feedback">("simulation");
@@ -15,10 +16,14 @@ export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [elapsedTime, setElapsedTime] = useState(0);
+  const [sessionStartedAt, setSessionStartedAt] = useState(0);
   const [timerActive, setTimerActive] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
-  const [apiKey, setApiKey] = useState("");
   const [isMockMode, setIsMockMode] = useState(true);
+  const [settingsMockMode, setSettingsMockMode] = useState(true);
+  const [liveModeAvailability, setLiveModeAvailability] = useState<
+    "checking" | "enabled" | "disabled" | "error"
+  >("checking");
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
 
@@ -30,19 +35,34 @@ export default function Home() {
   // Browser voice options lists
   const [availableVoices, setAvailableVoices] = useState<WebVoice[]>([]);
   const [selectedVoiceName, setSelectedVoiceName] = useState<string>("");
+  const settingsTriggerRef = useRef<HTMLButtonElement>(null);
+  const settingsDialogRef = useRef<HTMLDivElement>(null);
+  const requestControllerRef = useRef<AbortController | null>(null);
+  const requestGenerationRef = useRef(0);
+  const requestInFlightRef = useRef(false);
+  const messageIdRef = useRef(0);
+  const modeSelectionMadeRef = useRef(false);
+  const liveModeEnabled = liveModeAvailability === "enabled";
 
-  // Load configuration from local storage on mount
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setSessionStartedAt(getCurrentTimestamp()),
+      0,
+    );
+    return () => window.clearTimeout(timer);
+  }, []);
+
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const storedKey = localStorage.getItem("gemini_api_key");
+      localStorage.removeItem("gemini_api_key");
       const storedMockMode = localStorage.getItem("mock_mode_active");
       const storedVoice = localStorage.getItem("voice_enabled");
       const storedPatientIndex = localStorage.getItem("active_patient_index");
+      let isMounted = true;
 
-      // Defer state updates to avoid synchronous setState warnings in effects
       Promise.resolve().then(() => {
-        if (storedKey) setApiKey(storedKey);
-        if (storedMockMode !== null) setIsMockMode(storedMockMode === "true");
+        if (!isMounted) return;
+        if (storedMockMode === "true") setIsMockMode(true);
         if (storedVoice !== null) setVoiceEnabled(storedVoice === "true");
         if (storedPatientIndex !== null) {
           const idx = parseInt(storedPatientIndex);
@@ -51,14 +71,67 @@ export default function Home() {
           }
         }
       });
+
+      const loadLiveModeAvailability = async () => {
+        try {
+          const response = await fetch("/api/chat", {
+            method: "GET",
+            cache: "no-store",
+          });
+          if (!response.ok) {
+            throw new Error("Could not read the server's live-mode setting.");
+          }
+
+          const data: unknown = await response.json();
+          if (
+            typeof data !== "object" ||
+            data === null ||
+            !("liveModeEnabled" in data) ||
+            typeof data.liveModeEnabled !== "boolean"
+          ) {
+            throw new Error("The server returned an invalid live-mode setting.");
+          }
+
+          if (!isMounted) return;
+          setLiveModeAvailability(data.liveModeEnabled ? "enabled" : "disabled");
+          if (!data.liveModeEnabled) {
+            setIsMockMode(true);
+            localStorage.setItem("mock_mode_active", "true");
+          } else if (
+            storedMockMode === "false" &&
+            !modeSelectionMadeRef.current &&
+            requestGenerationRef.current === 0
+          ) {
+            setIsMockMode(false);
+          }
+        } catch {
+          if (!isMounted) return;
+          setLiveModeAvailability("error");
+          setIsMockMode(true);
+          localStorage.setItem("mock_mode_active", "true");
+        }
+      };
+
+      void loadLiveModeAvailability();
+      return () => {
+        isMounted = false;
+      };
     }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      requestGenerationRef.current += 1;
+      requestControllerRef.current?.abort();
+    };
   }, []);
 
   // Set up and load browser voices dynamically (onvoiceschanged handles async load in Chrome/Edge)
   useEffect(() => {
     if (typeof window !== "undefined" && window.speechSynthesis) {
+      const synthesis = window.speechSynthesis;
       const loadVoices = () => {
-        const voices = window.speechSynthesis.getVoices();
+        const voices = synthesis.getVoices();
         
         // Map to serializable format
         const mappedVoices = voices.map((v) => ({
@@ -86,7 +159,12 @@ export default function Home() {
       };
 
       loadVoices();
-      window.speechSynthesis.onvoiceschanged = loadVoices;
+      synthesis.onvoiceschanged = loadVoices;
+      return () => {
+        if (synthesis.onvoiceschanged === loadVoices) {
+          synthesis.onvoiceschanged = null;
+        }
+      };
     }
   }, []);
 
@@ -101,24 +179,64 @@ export default function Home() {
     return () => clearInterval(interval);
   }, [timerActive, viewMode]);
 
-  // Handle configuration updates
-  const handleSaveSettings = (newKey: string, useMock: boolean) => {
-    setApiKey(newKey);
-    setIsMockMode(useMock);
-    localStorage.setItem("gemini_api_key", newKey);
-    localStorage.setItem("mock_mode_active", String(useMock));
+  useEffect(() => {
+    if (!showSettings) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowSettings(false);
+        settingsTriggerRef.current?.focus();
+        return;
+      }
+      if (event.key === "Tab") {
+        const dialog = settingsDialogRef.current;
+        const focusable = dialog?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]',
+        );
+        if (!focusable?.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [showSettings]);
+
+  const cancelActiveRequest = () => {
+    requestGenerationRef.current += 1;
+    requestControllerRef.current?.abort();
+    requestControllerRef.current = null;
+    requestInFlightRef.current = false;
+    setIsTyping(false);
+  };
+
+  const handleSaveSettings = (useMock: boolean) => {
+    const selectedMockMode = useMock || !liveModeEnabled;
+    modeSelectionMadeRef.current = true;
+    if (selectedMockMode !== isMockMode) cancelActiveRequest();
+    setIsMockMode(selectedMockMode);
+    localStorage.setItem("mock_mode_active", String(selectedMockMode));
     setShowSettings(false);
+    settingsTriggerRef.current?.focus();
     setApiError(null);
   };
 
   const handlePatientChange = (idx: number) => {
+    cancelActiveRequest();
     setActivePatientIndex(idx);
     localStorage.setItem("active_patient_index", String(idx));
-    
-    // Changing the patient resets/clears current chat logs to start a fresh simulation
     setMessages([]);
     setElapsedTime(0);
     setTimerActive(true);
+    setSessionStartedAt(getCurrentTimestamp());
     setViewMode("simulation");
     setApiError(null);
   };
@@ -135,70 +253,102 @@ export default function Home() {
     return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   };
 
-  // Send message to Gemini API or mock handler
-  const handleSendMessage = async (text: string) => {
-    // 1. Add doctor message
+  const handleSendMessage = async (text: string): Promise<boolean> => {
+    const trimmedText = text.trim();
+    if (!trimmedText || requestInFlightRef.current) return false;
+
+    requestInFlightRef.current = true;
+    const generation = ++requestGenerationRef.current;
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
     const docMessage: Message = {
-      id: `doc_${Date.now()}`,
+      id: `doc_${Date.now()}_${++messageIdRef.current}`,
       sender: "doctor",
-      text,
+      text: trimmedText,
       timestamp: new Date(),
     };
     const updatedMessages = [...messages, docMessage];
-    setMessages(updatedMessages);
     setIsTyping(true);
     setApiError(null);
-
     const currentPatient = PATIENTS[activePatientIndex];
 
     try {
-      // 2. Fetch from backend route
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-api-key": apiKey || "MOCK_MODE_KEY",
         },
+        signal: controller.signal,
         body: JSON.stringify({
+          mode: isMockMode ? "mock" : "live",
+          patientId: currentPatient.id,
           messages: updatedMessages.map((m) => ({
             sender: m.sender,
             text: m.text,
           })),
-          patientName: currentPatient.name,
-          patientAge: currentPatient.age,
-          patientGender: currentPatient.gender,
-          patientComplaint: currentPatient.complaint,
-          patientHistory: currentPatient.history,
-          patientRegion: currentPatient.region,
         }),
       });
 
-      const data = await response.json();
-
+      const data: unknown = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || `Failed to communicate with patient ${currentPatient.name}`);
+        const message =
+          typeof data === "object" &&
+          data !== null &&
+          "error" in data &&
+          typeof data.error === "string"
+            ? data.error
+            : "The consultation could not be completed. Try again later.";
+        throw new Error(message);
       }
 
-      // 3. Add patient message
+      if (
+        typeof data !== "object" ||
+        data === null ||
+        !("text" in data) ||
+        typeof data.text !== "string" ||
+        !("isMock" in data) ||
+        typeof data.isMock !== "boolean"
+      ) {
+        throw new Error("The consultation service returned an invalid response.");
+      }
+      if (data.isMock !== isMockMode) {
+        throw new Error("The response mode did not match the selected mode. Try again.");
+      }
+      if (requestGenerationRef.current !== generation) return false;
+
       const patientMessage: Message = {
-        id: `pat_${Date.now()}`,
+        id: `pat_${Date.now()}_${++messageIdRef.current}`,
         sender: "patient",
         text: data.text,
+        isMock: data.isMock,
         timestamp: new Date(),
       };
-      setMessages((prev) => [...prev, patientMessage]);
-    } catch (err: any) {
-      console.error(err);
-      setApiError(err.message || `An unexpected error occurred while communicating with ${currentPatient.name}.`);
+      setMessages([...updatedMessages, patientMessage]);
+      return true;
+    } catch (error) {
+      if (requestGenerationRef.current !== generation) return false;
+      if (error instanceof Error && error.name === "AbortError") return false;
+      setApiError(
+        error instanceof Error
+          ? error.message
+          : "The consultation could not be completed. Check your connection and try again.",
+      );
+      return false;
     } finally {
-      setIsTyping(false);
+      if (requestGenerationRef.current === generation) {
+        requestInFlightRef.current = false;
+        requestControllerRef.current = null;
+        setIsTyping(false);
+      }
     }
   };
 
   const handleRestart = () => {
+    cancelActiveRequest();
     setMessages([]);
     setElapsedTime(0);
     setTimerActive(true);
+    setSessionStartedAt(getCurrentTimestamp());
     setViewMode("simulation");
     setMobileTab("chat");
     setApiError(null);
@@ -212,53 +362,71 @@ export default function Home() {
   const activeProfile = PATIENTS[activePatientIndex];
 
   return (
-    <div className="h-dvh overflow-hidden bg-slate-50 dark:bg-slate-955 text-slate-800 dark:text-slate-100 flex flex-col font-sans transition-colors duration-300">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#f3f6f9] font-sans text-slate-800 transition-colors duration-300 dark:bg-slate-950 dark:text-slate-100">
       {/* Clinical Dashboard Navigation */}
-      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 py-4 px-6 sticky top-0 z-10 shadow-sm">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-teal-600 rounded-xl text-white shadow-md shadow-teal-500/25">
-              <Stethoscope className="w-6 h-6 animate-pulse" />
+      <header className="sticky top-0 z-10 shrink-0 border-b border-slate-200/80 bg-white/95 px-3 py-3 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 sm:px-5 sm:py-4">
+        <div className="mx-auto flex w-full max-w-[1580px] flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="shrink-0 rounded-xl bg-teal-700 p-2.5 text-white shadow-md shadow-teal-900/15">
+              <Stethoscope className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
             </div>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight bg-gradient-to-r from-slate-900 to-slate-700 dark:from-white dark:to-slate-300 bg-clip-text text-transparent">
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-bold tracking-tight text-slate-900 dark:text-white sm:text-lg">
                 Clinical Simulation Suite
               </h1>
-              <div className="flex items-center space-x-1.5 mt-0.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                <span className="text-[10px] text-slate-400 dark:text-slate-500 uppercase font-bold tracking-wider">
-                  Active Case: {activeProfile.name} ({activeProfile.region})
+              <div className="mt-1 flex min-w-0 items-center gap-2">
+                <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-50 motion-reduce:animate-none"></span>
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600"></span>
+                </span>
+                <span className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 sm:text-xs">
+                  {activeProfile.name} · {activeProfile.region}
                 </span>
               </div>
             </div>
           </div>
 
           {/* Active stats & Controls */}
-          <div className="flex items-center space-x-3">
+          <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
+            <span
+              role="status"
+              aria-label={`Simulation mode: ${isMockMode ? "local mock" : "Gemini"}`}
+              className="inline-flex h-2.5 w-2.5 items-center justify-center rounded-full bg-teal-700 ring-2 ring-teal-100 dark:bg-teal-400 dark:ring-teal-950 sm:h-auto sm:w-auto sm:rounded-full sm:border sm:border-teal-200 sm:bg-teal-50 sm:px-2.5 sm:py-1 sm:text-[10px] sm:font-semibold sm:text-teal-800 sm:ring-0 dark:sm:border-teal-900 dark:sm:bg-teal-950/50 dark:sm:text-teal-300"
+            >
+              <span className="sr-only sm:not-sr-only">{isMockMode ? "Local mock" : "Gemini mode"}</span>
+            </span>
             {/* Session Timer */}
-            <div className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center space-x-2 border border-slate-200 dark:border-slate-700">
-              <Clock className="w-4 h-4 text-teal-600" />
-              <span>Session: {formatTime(elapsedTime)}</span>
+            <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold tabular-nums text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 sm:gap-2 sm:px-3.5">
+              <Clock className="h-4 w-4 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+              <span className="hidden sm:inline">Session</span>
+              <span aria-label={`Session duration ${formatTime(elapsedTime)}`}>{formatTime(elapsedTime)}</span>
             </div>
 
             {/* Reset Button */}
             <button
               onClick={handleRestart}
-              className="p-2.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 rounded-xl transition-all"
-              title="Reset Case Simulation"
+              className="rounded-lg border border-slate-200 bg-white p-2.5 text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+              title="Reset case simulation"
+              aria-label="Reset case simulation"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
             </button>
 
             {/* Settings Trigger */}
             <button
-              onClick={() => setShowSettings(true)}
-              className="p-2.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 rounded-xl transition-all relative"
-              title="Simulator Configuration"
+              ref={settingsTriggerRef}
+              onClick={() => {
+                setSettingsMockMode(isMockMode);
+                setShowSettings(true);
+              }}
+              className="relative rounded-lg border border-slate-200 bg-white p-2.5 text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+              title="Simulator settings"
+              aria-label="Open simulator settings"
+              aria-haspopup="dialog"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="h-4 w-4" aria-hidden="true" />
               {(isMockMode || activePatientIndex !== 0) && (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-amber-500 rounded-full border-2 border-white dark:border-slate-900"></span>
+                <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-amber-500 dark:border-slate-900" aria-hidden="true"></span>
               )}
             </button>
           </div>
@@ -266,19 +434,19 @@ export default function Home() {
       </header>
 
       {/* Main Content Workspace */}
-      <main className={`flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 flex flex-col min-h-0 ${viewMode === "simulation" ? "overflow-hidden" : "overflow-y-auto"}`}>
+      <main className={`mx-auto flex min-h-0 w-full max-w-[1580px] flex-1 flex-col px-3 py-3 sm:px-5 sm:py-5 ${viewMode === "simulation" ? "overflow-hidden" : "overflow-y-auto"}`}>
         {apiError && (
-          <div className="mb-4 p-4 bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-455 text-sm rounded-xl border border-rose-100 dark:border-rose-900/30 flex items-start space-x-2">
-            <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+          <div role="alert" className="mb-3 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/30 dark:text-rose-200 sm:mb-4 sm:p-4">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
-              <span className="font-semibold block">Simulation Error</span>
+              <span className="block font-semibold">Consultation could not continue</span>
               <p className="mt-0.5">{apiError}</p>
-              {isMockMode === false && !apiKey && (
+              {isMockMode === false && (
                 <button
                   onClick={() => setShowSettings(true)}
                   className="mt-2 text-xs font-semibold text-rose-750 underline"
                 >
-                  Configure API Key or Enable Mock Mode
+                  Review live-mode settings
                 </button>
               )}
             </div>
@@ -288,63 +456,80 @@ export default function Home() {
         {viewMode === "simulation" ? (
           <>
             {/* Mobile View Toggle Tabs */}
-            <div className="flex md:hidden bg-white dark:bg-slate-900 p-1.5 rounded-xl border border-slate-200 dark:border-slate-800 mb-4">
+            <div role="tablist" aria-label="Consultation workspace" className="mb-3 flex shrink-0 gap-1 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900 xl:hidden">
               <button
+                type="button"
+                role="tab"
+                id="patient-chart-tab"
+                aria-controls="patient-panel"
+                aria-selected={mobileTab === "file"}
                 onClick={() => setMobileTab("file")}
-                className={`flex-1 py-2 text-center text-xs font-semibold rounded-lg transition-all ${
+                className={`min-h-10 flex-1 rounded-lg px-3 text-center text-xs font-semibold transition-colors ${
                   mobileTab === "file"
-                    ? "bg-teal-600 text-white shadow-sm"
-                    : "text-slate-500 dark:text-slate-400"
+                    ? "bg-teal-800 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                 }`}
               >
-                Patient Chart
+                Patient chart
               </button>
               <button
+                type="button"
+                role="tab"
+                id="consultation-tab"
+                aria-controls="consultation-panel"
+                aria-selected={mobileTab === "chat"}
                 onClick={() => setMobileTab("chat")}
-                className={`flex-1 py-2 text-center text-xs font-semibold rounded-lg transition-all ${
+                className={`min-h-10 flex-1 rounded-lg px-3 text-center text-xs font-semibold transition-colors ${
                   mobileTab === "chat"
-                    ? "bg-teal-600 text-white shadow-sm"
-                    : "text-slate-500 dark:text-slate-400"
+                    ? "bg-teal-800 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                 }`}
               >
-                Consultation Dialogue
+                Consultation
               </button>
             </div>
 
             {/* Split Screen Workspace Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1 min-h-0">
+            <div className="grid min-h-0 flex-1 grid-cols-12 gap-3 lg:gap-4">
               {/* Left Column: Patient File Card or Dynamic Cases Database */}
               <div
                 className={`${
                   mobileTab === "file" ? "flex" : "hidden"
-                } md:flex flex-col md:col-span-1 h-full min-h-0 space-y-3`}
+                } col-span-12 min-h-0 flex-col gap-3 xl:col-span-5 xl:flex`}
+                id="patient-panel"
+                role="tabpanel"
+                aria-labelledby="patient-chart-tab"
               >
                 {/* Visual Panels Switcher */}
-                <div className="flex bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] font-bold shadow-sm">
+                <div className="flex shrink-0 gap-1 rounded-xl border border-slate-200 bg-white p-1 text-xs font-semibold shadow-sm dark:border-slate-800 dark:bg-slate-900">
                   <button
+                    type="button"
                     onClick={() => setLeftPanelMode("chart")}
-                    className={`flex-1 py-2 text-center rounded-lg transition-all ${
+                    aria-pressed={leftPanelMode === "chart"}
+                    className={`min-h-9 flex-1 rounded-lg px-2 text-center transition-colors ${
                       leftPanelMode === "chart"
-                        ? "bg-teal-600 text-white shadow-sm"
-                        : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                        ? "bg-teal-800 text-white shadow-sm"
+                        : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                     }`}
                   >
                     Active Chart
                   </button>
                   <button
+                    type="button"
                     onClick={() => setLeftPanelMode("list")}
-                    className={`flex-1 py-2 text-center rounded-lg transition-all ${
+                    aria-pressed={leftPanelMode === "list"}
+                    className={`min-h-9 flex-1 rounded-lg px-2 text-center transition-colors ${
                       leftPanelMode === "list"
-                        ? "bg-teal-600 text-white shadow-sm"
-                        : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                        ? "bg-teal-800 text-white shadow-sm"
+                        : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                     }`}
                   >
-                    Cases Directory ({PATIENTS.length})
+                    Case directory <span className="text-[10px] opacity-80">({PATIENTS.length})</span>
                   </button>
                 </div>
 
                 {/* Left Panel Workspace */}
-                <div className="flex-1 min-h-0">
+                <div className="min-h-0 flex-1">
                   {leftPanelMode === "chart" ? (
                     <PatientFile
                       name={activeProfile.name}
@@ -355,55 +540,49 @@ export default function Home() {
                       medications={activeProfile.medications}
                       allergies={activeProfile.allergies}
                       region={activeProfile.region}
-                      stgGuideline={(activeProfile as any).stgGuideline}
-                      differentials={(activeProfile as any).differentials}
+                      stgGuideline={activeProfile.stgGuideline}
+                      differentials={activeProfile.differentials}
                     />
                   ) : (
                     /* Visual Grid of Multiple Patient Cards */
-                    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 flex flex-col h-full overflow-hidden">
-                      <div className="mb-4">
-                        <h3 className="font-bold text-slate-800 dark:text-slate-200 text-sm">
-                          Case Records Database
+                    <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+                      <div className="mb-3">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                          Fictional case library
                         </h3>
-                        <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
-                          Select from the dynamic files to change the simulation patient.
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                          Choose a case to begin a fresh educational simulation.
                         </p>
                       </div>
 
-                      <div className="flex-1 overflow-y-auto space-y-3 pr-1.5 scrollbar-thin">
+                      <div className="flex-1 space-y-2 overflow-y-auto pr-1 scrollbar-thin">
                         {PATIENTS.map((p, idx) => (
-                          <div
+                          <button
+                            type="button"
                             key={p.id}
+                            aria-pressed={activePatientIndex === idx}
                             onClick={() => {
                               handlePatientChange(idx);
                               setLeftPanelMode("chart");
                             }}
-                            className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                            className={`w-full rounded-xl border p-3 text-left transition-colors ${
                               activePatientIndex === idx
-                                ? "bg-teal-50/50 dark:bg-teal-950/20 border-teal-500 shadow-sm shadow-teal-500/5 ring-1 ring-teal-500/30"
-                                : "bg-slate-50 hover:bg-slate-100/70 dark:bg-slate-800 dark:hover:bg-slate-700/80 border-slate-200 dark:border-slate-800/75"
+                                ? "border-teal-600 bg-teal-50 dark:border-teal-500 dark:bg-teal-950/30"
+                                : "border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
                             }`}
                           >
-                            <div className="flex justify-between items-start">
-                              <span className="font-bold text-xs text-slate-800 dark:text-slate-100">
+                            <span className="flex items-start justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                                 {p.name}
                               </span>
-                              <span className="text-[9px] px-2 py-0.5 rounded-full font-bold bg-teal-50 dark:bg-teal-950/30 text-teal-600 dark:text-teal-400 border border-teal-100 dark:border-teal-900/20">
+                              <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[9px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
                                 {p.region}
                               </span>
-                            </div>
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1.5 space-y-1">
-                              <div className="flex justify-between items-center">
-                                <span>{p.gender === "Male" ? "Male (Purush / पुरुष)" : "Female (Mahila / महिला)"} • Age {p.age}</span>
-                                <span className="font-bold text-[9px] text-teal-600 dark:text-teal-400">
-                                  {p.medications ? p.medications.split(" (")[0] : "None"}
-                                </span>
-                              </div>
-                              <div className="text-[9px] text-slate-400 dark:text-slate-500 italic font-medium">
-                                Symptom: {p.complaint.split(" (")[0]}
-                              </div>
-                            </div>
-                          </div>
+                            </span>
+                            <span className="mt-1.5 block text-[11px] text-slate-600 dark:text-slate-400">
+                              {p.gender} · Age {p.age} · {p.complaint.split(" (")[0]}
+                            </span>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -415,9 +594,13 @@ export default function Home() {
               <div
                 className={`${
                   mobileTab === "chat" ? "flex" : "hidden"
-                } md:flex flex-col md:col-span-2 h-full min-h-0`}
+                } col-span-12 min-h-0 flex-col xl:col-span-7 xl:flex`}
+                id="consultation-panel"
+                role="tabpanel"
+                aria-labelledby="consultation-tab"
               >
                 <ChatInterface
+                  key={activeProfile.id}
                   messages={messages}
                   onSendMessage={handleSendMessage}
                   isTyping={isTyping}
@@ -437,38 +620,60 @@ export default function Home() {
           <FeedbackDashboard 
             messages={messages} 
             onRestart={handleRestart} 
-            patientName={activeProfile.name}
-            patientComplaint={activeProfile.complaint}
+            patient={activeProfile}
+            elapsedTime={elapsedTime}
+            sessionStartedAt={sessionStartedAt}
           />
         )}
       </main>
 
       {/* Settings Modal */}
       {showSettings && (
-        <div className="fixed inset-0 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto">
-            <div>
-              <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">
-                Simulator Settings
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Configure patient intelligence settings and voice capabilities.
-              </p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-sm sm:p-5">
+          <div
+            ref={settingsDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
+            className="my-auto max-h-[min(90dvh,760px)] w-full max-w-lg space-y-5 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-slate-700 dark:bg-slate-900 sm:p-6"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="settings-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  Simulator settings
+                </h3>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  Configure the simulation mode, case, and browser voice.
+                </p>
+              </div>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => {
+                  setShowSettings(false);
+                  settingsTriggerRef.current?.focus();
+                }}
+                className="rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
+                aria-label="Close simulator settings"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
             </div>
 
             <div className="space-y-4">
               {/* Patient Case Selector */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                  Select Patient Case Profile
+                <label htmlFor="settings-patient" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  Select patient case
                 </label>
                 <select
+                  id="settings-patient"
                   value={activePatientIndex}
                   onChange={(e) => {
                     const idx = parseInt(e.target.value);
                     handlePatientChange(idx);
                   }}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all font-semibold"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 transition focus:border-teal-700 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
                 >
                   {PATIENTS.map((p, idx) => (
                     <option key={p.id} value={idx}>
@@ -480,16 +685,17 @@ export default function Home() {
 
               {/* Voice Selector */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                  Select Voice Accent (Browser TTS)
+                <label htmlFor="settings-voice" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  Browser text-to-speech voice
                 </label>
                 <select
+                  id="settings-voice"
                   value={selectedVoiceName}
                   onChange={(e) => {
                     setSelectedVoiceName(e.target.value);
                     localStorage.setItem("selected_voice_name", e.target.value);
                   }}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all font-semibold"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 transition focus:border-teal-700 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
                 >
                   <option value="">Auto Accent Selector</option>
                   {availableVoices.map((v) => (
@@ -505,14 +711,13 @@ export default function Home() {
 
               {/* API Mode Toggle */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                  Simulation Brain Source
-                </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div role="group" aria-label="Simulation mode" className="grid grid-cols-2 gap-2">
                   <button
-                    onClick={() => setIsMockMode(true)}
-                    className={`px-3 py-2 rounded-xl border text-xs font-semibold text-center transition-all ${
-                      isMockMode
+                    type="button"
+                    onClick={() => setSettingsMockMode(true)}
+                    aria-pressed={settingsMockMode}
+                    className={`min-h-14 rounded-xl border px-3 py-2 text-center text-xs font-semibold transition-colors ${
+                      settingsMockMode
                         ? "bg-teal-50 dark:bg-teal-950/20 border-teal-500 text-teal-700 dark:text-teal-400"
                         : "bg-slate-50 dark:bg-slate-800 border-slate-200 text-slate-500 hover:border-slate-300"
                     }`}
@@ -524,46 +729,44 @@ export default function Home() {
                   </button>
 
                   <button
-                    onClick={() => setIsMockMode(false)}
-                    className={`px-3 py-2 rounded-xl border text-xs font-semibold text-center transition-all ${
-                      !isMockMode
+                    type="button"
+                    onClick={() => setSettingsMockMode(false)}
+                    disabled={!liveModeEnabled}
+                    aria-pressed={!settingsMockMode}
+                    className={`min-h-14 rounded-xl border px-3 py-2 text-center text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      !settingsMockMode
                         ? "bg-teal-50 dark:bg-teal-950/20 border-teal-500 text-teal-700 dark:text-teal-400"
-                        : "bg-slate-50 dark:bg-slate-800 border-slate-200 text-slate-500 hover:border-slate-300"
+                        : "bg-slate-50 dark:bg-slate-800 border-slate-200 text-slate-500 enabled:hover:border-slate-300"
                     }`}
                   >
                     Gemini Live Patient
                     <span className="block text-[9px] font-normal text-slate-400 dark:text-slate-500 mt-0.5 font-sans">
-                      Uses Google AI Studio
+                      Uses the server-configured Gemini key
                     </span>
                   </button>
                 </div>
               </div>
 
-              {/* Gemini API Key input */}
-              {!isMockMode && (
-                <div className="space-y-1.5 animate-slide-down">
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
-                    Google AI Studio API Key
-                  </label>
-                  <input
-                    type="password"
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="AIzaSy..."
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all"
-                  />
-                  <span className="block text-[10px] text-slate-400 dark:text-slate-500 leading-relaxed">
-                    Don&apos;t have a key? Get one for free at{" "}
-                    <a
-                      href="https://aistudio.google.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-teal-600 hover:underline inline-flex items-center"
-                    >
-                      Google AI Studio <ChevronRight className="w-2.5 h-2.5" />
-                    </a>
-                  </span>
-                </div>
+              {liveModeAvailability === "checking" && (
+                <p role="status" className="text-xs text-slate-600 dark:text-slate-400">
+                  Checking server live-mode availability...
+                </p>
+              )}
+              {liveModeAvailability === "disabled" && (
+                <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  Live Gemini mode is disabled by the server. Local mock consultations remain available.
+                </p>
+              )}
+              {liveModeAvailability === "error" && (
+                <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                  Could not verify server live-mode availability. The simulator will remain in local mock mode.
+                </p>
+              )}
+
+              {!settingsMockMode && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                  Live mode uses GEMINI_API_KEY configured on the server. No API key is stored in this browser. Live requests may incur provider usage or charges.
+                </p>
               )}
 
               {/* Voice toggle in settings */}
@@ -577,8 +780,11 @@ export default function Home() {
                   </span>
                 </div>
                 <button
+                  type="button"
                   onClick={() => handleVoiceToggle(!voiceEnabled)}
-                  className="text-slate-500 dark:text-slate-400 hover:text-teal-600 transition-colors"
+                  className="rounded-lg text-slate-600 transition-colors hover:text-teal-700 dark:text-slate-300 dark:hover:text-teal-300"
+                  aria-label={voiceEnabled ? "Disable text-to-speech narration" : "Enable text-to-speech narration"}
+                  aria-pressed={voiceEnabled}
                 >
                   {voiceEnabled ? (
                     <ToggleRight className="w-10 h-10 text-teal-600" />
@@ -589,15 +795,18 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="flex space-x-2 pt-2">
+            <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row">
               <button
-                onClick={() => setShowSettings(false)}
+                onClick={() => {
+                  setShowSettings(false);
+                  settingsTriggerRef.current?.focus();
+                }}
                 className="flex-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-xl transition-all"
               >
                 Cancel
               </button>
               <button
-                onClick={() => handleSaveSettings(apiKey, isMockMode)}
+                onClick={() => handleSaveSettings(settingsMockMode)}
                 className="flex-1 px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition-all shadow-sm shadow-teal-500/10"
               >
                 Apply Settings

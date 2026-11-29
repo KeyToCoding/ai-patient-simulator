@@ -3,6 +3,7 @@ export interface Message {
   sender: "doctor" | "patient";
   text: string;
   timestamp: Date;
+  isMock?: boolean;
 }
 
 export interface WebVoice {

@@ -1,376 +1,327 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { CheckCircle, Award, Database, RefreshCw, FileText, ShieldCheck, ArrowRight, AlertCircle } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle,
+  Circle,
+  Clock,
+  Download,
+  FileText,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import { assessConsultation } from "@/backend/assessment";
+import {
+  createSessionReport,
+  createSessionReportFilename,
+} from "@/backend/sessionReport";
+import type { Patient } from "@/db/patients";
 import { Message } from "@/frontend/types";
 
 interface FeedbackDashboardProps {
   messages: Message[];
   onRestart: () => void;
-  patientName: string;
-  patientComplaint: string;
+  patient: Patient;
+  elapsedTime: number;
+  sessionStartedAt: number;
 }
 
-export default function FeedbackDashboard({ 
-  messages, 
+function formatDuration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes.toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
+}
+
+export default function FeedbackDashboard({
+  messages,
   onRestart,
-  patientName,
-  patientComplaint
+  patient,
+  elapsedTime,
+  sessionStartedAt,
 }: FeedbackDashboardProps) {
-  const [dbSaving, setDbSaving] = useState(false);
-  const [dbSaved, setDbSaved] = useState(false);
-  const [clinicalScore, setClinicalScore] = useState(0);
-  const [empathyScore, setEmpathyScore] = useState(0);
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
+  const assessment = useMemo(
+    () => assessConsultation(messages),
+    [messages],
+  );
+  const sessionDate = new Date(sessionStartedAt);
 
-  // Basic analysis of messages to compute dynamic score
-  const doctorMsgs = messages.filter((m) => m.sender === "doctor").map((m) => m.text.toLowerCase());
-  
-  // Clinical accuracy criteria checklist
-  const criteria = {
-    pain: doctorMsgs.some((t) => t.includes("pain") || t.includes("hurt") || t.includes("ache")),
-    fever: doctorMsgs.some((t) => t.includes("fever") || t.includes("temp") || t.includes("hot")),
-    history: doctorMsgs.some((t) => t.includes("history") || t.includes("medication") || t.includes("past")),
-    weight: doctorMsgs.some((t) => t.includes("weight") || t.includes("loss") || t.includes("diet")),
-    smoke: doctorMsgs.some((t) => t.includes("smoke") || t.includes("tobacco") || t.includes("cigarette")),
-    onset: doctorMsgs.some((t) => t.includes("when") || t.includes("start") || t.includes("morning") || t.includes("first")),
-  };
-
-  // Empathy check
-  const empathyWords = ["sorry", "understand", "anxious", "nervous", "worry", "fear", "comfortable", "help", "care", "okay"];
-  const empathyCount = doctorMsgs.reduce((acc, text) => {
-    return acc + empathyWords.filter((word) => text.includes(word)).length;
-  }, 0);
-
-  // Calculate score
-  const matchedCriteriaCount = Object.values(criteria).filter(Boolean).length;
-  const baseClinical = 50 + Math.round((matchedCriteriaCount / 6) * 45); // Max 95%
-  const finalClinical = messages.length > 2 ? baseClinical : 35; // penalty for too short
-  
-  const baseEmpathy = 60 + Math.round(Math.min(empathyCount, 5) * 7); // Max 95%
-  const finalEmpathy = messages.length > 2 ? baseEmpathy : 40;
-
-  const metCriteria = {
-    onset: criteria.onset,
-    pain: criteria.pain,
-    history: criteria.history,
-    smoke: criteria.smoke
-  };
-
-  // Formulate qualitative feedback list
-  const feedbackPointsList: string[] = [];
-  const improvementsList: string[] = [];
-  
-  const complaintLower = patientComplaint.toLowerCase();
-  const hasPainOrColic = complaintLower.includes("pain") || complaintLower.includes("swelling") || complaintLower.includes("stiffness") || complaintLower.includes("ache") || complaintLower.includes("dard") || complaintLower.includes("sujan");
-
-  if (criteria.pain) {
-    feedbackPointsList.push(
-      hasPainOrColic 
-        ? "Inquired about the presence or characteristics of pain/discomfort, vital for acute presentations."
-        : "Inquired about pain or discomfort to rule out painful etiologies of the chief complaint."
-    );
-  } else {
-    improvementsList.push(
-      hasPainOrColic
-        ? "Missed exploring the characteristics, severity, or radiation of the patient's pain."
-        : "Consider asking about accompanying pain or discomfort to narrow down the differential diagnoses."
-    );
-  }
-
-  if (criteria.onset) {
-    feedbackPointsList.push("Established the chronological onset and duration of the chief complaint.");
-  } else {
-    improvementsList.push("Should clarify the exact timeline and progression of when the symptoms first started.");
-  }
-
-  if (criteria.history) {
-    feedbackPointsList.push("Reviewed the patient's past medical history, comorbidities, and active medications.");
-  } else {
-    improvementsList.push("Did not thoroughly review the patient's background medical history or current medications.");
-  }
-
-  if (criteria.smoke) {
-    feedbackPointsList.push("Screened for lifestyle factors (smoking/alcohol) or general environmental exposures.");
-  } else {
-    improvementsList.push("Consider screening for lifestyle risk factors (smoking/alcohol habits) which are crucial for this etiology.");
-  }
-
-  if (empathyCount >= 2) {
-    feedbackPointsList.push("Demonstrated strong bedside manner, validating the patient's concerns and anxiety.");
-  } else {
-    improvementsList.push("Try incorporating reassuring, empathetic statements to comfort the anxious patient.");
-  }
-
-  const feedbackPoints = feedbackPointsList.length > 0 ? feedbackPointsList : ["Attempted a basic diagnosis run."];
-  const improvements = improvementsList.length > 0 ? improvementsList : ["Continue refining diagnostic questioning speed."];
-
-  useEffect(() => {
-    // Trigger score animation after mount
-    const timer = setTimeout(() => {
-      setClinicalScore(finalClinical);
-      setEmpathyScore(finalEmpathy);
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, [finalClinical, finalEmpathy]);
-
-  // Handle mock saving to database
-  const handleSaveToDatabase = async () => {
-    setDbSaving(true);
-    setDbSaved(false);
-    
-    // Structure schema payload matching MongoDB Atlas format
-    const dbPayload = {
-      sessionId: `sess_${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      patientName: patientName,
-      scores: {
-        clinicalAccuracy: clinicalScore,
-        empathy: empathyScore,
-      },
-      transcript: messages.map((m) => ({
-        sender: m.sender,
-        text: m.text,
-        timestamp: m.timestamp,
-      })),
-      feedback: {
-        strengths: feedbackPoints,
-        improvements: improvements,
+  const handleDownloadReport = () => {
+    let downloadUrl: string | null = null;
+    try {
+      const exportedAt = new Date();
+      const report = createSessionReport({
+        patient,
+        messages,
+        assessment,
+        sessionStartedAt,
+        durationSeconds: elapsedTime,
+        exportedAt,
+      });
+      const blob = new Blob([JSON.stringify(report, null, 2)], {
+        type: "application/json",
+      });
+      downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = downloadUrl;
+      link.download = createSessionReportFilename(patient.id, exportedAt);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setExportMessage("JSON report prepared for download. It was not uploaded or saved online.");
+    } catch (error) {
+      setExportMessage(
+        error instanceof Error
+          ? `Could not download the report: ${error.message}`
+          : "Could not download the report. Try again.",
+      );
+    } finally {
+      const url = downloadUrl;
+      if (url !== null) {
+        window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
       }
-    };
-
-    console.log("Preparing MongoDB Atlas upload payload:", dbPayload);
-
-    // Mock Next.js api fetch request delay
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    
-    setDbSaving(false);
-    setDbSaved(true);
+    }
   };
 
-  // Helper to get score color
-  const getScoreColor = (score: number) => {
-    if (score >= 85) return "text-teal-600 dark:text-teal-400 stroke-teal-600 dark:stroke-teal-400";
-    if (score >= 70) return "text-amber-500 stroke-amber-500";
-    return "text-rose-500 stroke-rose-500";
-  };
-
-  const getScoreBg = (score: number) => {
-    if (score >= 85) return "bg-teal-50 dark:bg-teal-950/20 text-teal-800 dark:text-teal-400";
-    if (score >= 70) return "bg-amber-50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-500";
-    return "bg-rose-50 dark:bg-rose-950/20 text-rose-800 dark:text-rose-500";
-  };
+  const empathySummary =
+    assessment.empathyMessagesObserved > 0
+      ? `Supportive-language markers appeared in ${assessment.empathyMessagesObserved} doctor message${assessment.empathyMessagesObserved === 1 ? "" : "s"}.`
+      : "No configured supportive-language markers were observed in doctor messages.";
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 animate-fade-in p-2">
-      {/* Overview Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <div className="flex items-center space-x-2">
-            <span className="p-2 rounded-xl bg-teal-50 dark:bg-teal-950/30 text-teal-600 dark:text-teal-400">
-              <Award className="w-6 h-6" />
+    <div className="mx-auto w-full max-w-6xl space-y-5 pb-6 sm:space-y-6">
+      <section className="flex flex-col justify-between gap-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6 lg:flex-row lg:items-center">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-200">
+              <ShieldCheck className="h-6 w-6" aria-hidden="true" />
             </span>
-            <h2 className="text-xl md:text-2xl font-bold text-slate-800 dark:text-slate-100 tracking-tight">
-              Simulation Completed
+            <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl">
+              Consultation review
             </h2>
           </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-2 max-w-md">
-            Review your diagnostic scores, bedside manner analysis, and export the session log to the clinical registry database.
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+            Educational keyword-based feedback. It does not assess diagnostic
+            correctness, clinical accuracy, or patient outcomes.
           </p>
+          <div className="mt-4 flex flex-wrap gap-2 text-xs">
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {patient.name} · Age {patient.age}
+            </span>
+            <span className="max-w-full truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {patient.complaint}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium tabular-nums text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              {formatDuration(elapsedTime)}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              Started {sessionDate.toLocaleString()}
+            </span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-3">
+        <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto lg:shrink-0">
           <button
-            onClick={handleSaveToDatabase}
-            disabled={dbSaving || dbSaved}
-            className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition-all flex items-center space-x-2 border ${
-              dbSaved
-                ? "bg-emerald-50 dark:bg-emerald-950/10 border-emerald-200 dark:border-emerald-900/30 text-emerald-600"
-                : "bg-slate-950 dark:bg-white text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-100 border-transparent cursor-pointer"
-            }`}
+            type="button"
+            onClick={handleDownloadReport}
+            className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
-            <Database className="w-4 h-4" />
-            <span>{dbSaving ? "Saving to MongoDB..." : dbSaved ? "Saved to Atlas!" : "Save Session Logs"}</span>
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Download JSON report
           </button>
-
           <button
+            type="button"
             onClick={onRestart}
-            className="px-4 py-2.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/50 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-sm font-semibold rounded-xl transition-all flex items-center space-x-2"
+            className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-teal-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-teal-900 dark:bg-teal-700 dark:hover:bg-teal-600"
           >
-            <RefreshCw className="w-4 h-4" />
-            <span>Start New Case</span>
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Start new case
           </button>
         </div>
-      </div>
+      </section>
 
-      {/* Grid: Scores & Qualitative Feedback */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Clinical Accuracy Ring */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 flex flex-col items-center justify-center text-center">
-          <h3 className="text-sm font-semibold text-slate-500 dark:text-slate-400 mb-4">
-            Clinical Accuracy Score
+      <p role="status" aria-live="polite" className="px-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+        {exportMessage ?? "The report is generated in your browser when downloaded. No session data is uploaded or persisted."}
+      </p>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <section className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <h3 className="mb-1 text-sm font-bold text-slate-900 dark:text-slate-100">
+            Interview topics observed
           </h3>
-          <div className="relative w-36 h-36 flex items-center justify-center">
-            {/* SVG Progress Ring */}
-            <svg className="w-full h-full transform -rotate-90">
-              <circle
-                cx="72"
-                cy="72"
-                r="60"
-                className="stroke-slate-100 dark:stroke-slate-800 fill-none"
-                strokeWidth="10"
-              />
-              <circle
-                cx="72"
-                cy="72"
-                r="60"
-                className={`fill-none transition-all duration-1000 ease-out ${getScoreColor(clinicalScore)}`}
-                strokeWidth="10"
-                strokeDasharray={376.8}
-                strokeDashoffset={376.8 - (376.8 * clinicalScore) / 100}
-                strokeLinecap="round"
-              />
-            </svg>
-            <div className="absolute flex flex-col items-center">
-              <span className="text-3xl font-extrabold text-slate-800 dark:text-slate-100">
-                {clinicalScore}%
+          <p className="mb-3 text-xs text-slate-600 dark:text-slate-400">
+            Checklist mentions only; not a diagnostic score
+          </p>
+          <div
+            className="relative flex h-36 w-36 items-center justify-center rounded-full border-[10px] border-slate-100 dark:border-slate-800"
+            role="img"
+            aria-label={`${assessment.observedCriteria} of ${assessment.totalCriteria} interview topics observed`}
+          >
+            <div className="flex flex-col items-center">
+              <span className="text-3xl font-extrabold text-slate-900 dark:text-slate-100">
+                {assessment.observedCriteria}/{assessment.totalCriteria}
               </span>
-              <span className="text-[10px] text-slate-400 uppercase tracking-wider font-medium mt-0.5">
-                Accuracy
+              <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                topics
               </span>
             </div>
           </div>
-          <div className={`mt-4 px-3 py-1 rounded-full text-xs font-semibold ${getScoreBg(clinicalScore)}`}>
-            {clinicalScore >= 85 ? "Excellent Diagnosis" : clinicalScore >= 70 ? "Satisfactory" : "Needs Review"}
-          </div>
-        </div>
+          <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
+            Counts unique rubric areas with at least one matched term.
+          </p>
+        </section>
 
-        {/* Empathy Ring */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 flex flex-col items-center justify-center text-center">
-          <h3 className="text-sm font-semibold text-slate-500 dark:text-slate-400 mb-4">
-            Empathy & Bedside Score
+        <section className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <h3 className="mb-1 text-sm font-bold text-slate-900 dark:text-slate-100">
+            Supportive language
           </h3>
-          <div className="relative w-36 h-36 flex items-center justify-center">
-            {/* SVG Progress Ring */}
-            <svg className="w-full h-full transform -rotate-90">
-              <circle
-                cx="72"
-                cy="72"
-                r="60"
-                className="stroke-slate-100 dark:stroke-slate-800 fill-none"
-                strokeWidth="10"
-              />
-              <circle
-                cx="72"
-                cy="72"
-                r="60"
-                className={`fill-none transition-all duration-1000 ease-out ${getScoreColor(empathyScore)}`}
-                strokeWidth="10"
-                strokeDasharray={376.8}
-                strokeDashoffset={376.8 - (376.8 * empathyScore) / 100}
-                strokeLinecap="round"
-              />
-            </svg>
-            <div className="absolute flex flex-col items-center">
-              <span className="text-3xl font-extrabold text-slate-800 dark:text-slate-100">
-                {empathyScore}%
+          <p className="mb-3 text-xs text-slate-600 dark:text-slate-400">
+            Configured phrase matches in doctor messages
+          </p>
+          <div
+            className="relative flex h-36 w-36 items-center justify-center rounded-full border-[10px] border-teal-100 dark:border-teal-950"
+            role="img"
+            aria-label={`${assessment.empathyMessagesObserved} doctor messages contained configured supportive-language markers`}
+          >
+            <div className="flex flex-col items-center">
+              <span className="text-3xl font-extrabold text-slate-900 dark:text-slate-100">
+                {assessment.empathyMessagesObserved}
               </span>
-              <span className="text-[10px] text-slate-400 uppercase tracking-wider font-medium mt-0.5">
-                Bedside Manner
+              <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                messages
               </span>
             </div>
           </div>
-          <div className={`mt-4 px-3 py-1 rounded-full text-xs font-semibold ${getScoreBg(empathyScore)}`}>
-            {empathyScore >= 85 ? "Highly Empathetic" : empathyScore >= 70 ? "Empathetic" : "Cold Demeanor"}
-          </div>
-        </div>
+          <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
+            {empathySummary}
+          </p>
+          {assessment.empathyTerms.length > 0 && (
+            <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+              Matched terms: {assessment.empathyTerms.join(", ")}
+            </p>
+          )}
+        </section>
 
-        {/* Diagnostic Breakdown */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-500 dark:text-slate-400 mb-3 flex items-center">
-              <ShieldCheck className="w-4 h-4 mr-1 text-teal-600 dark:text-teal-400" />
-              Competency Checklist
-            </h3>
-            <ul className="space-y-2">
-              <li className="flex items-center text-xs text-slate-600 dark:text-slate-400">
-                <span className={`w-1.5 h-1.5 rounded-full mr-2 ${metCriteria.onset ? "bg-teal-500" : "bg-slate-300"}`}></span>
-                Symptom onset & duration checks
-              </li>
-              <li className="flex items-center text-xs text-slate-600 dark:text-slate-400">
-                <span className={`w-1.5 h-1.5 rounded-full mr-2 ${metCriteria.pain ? "bg-teal-500" : "bg-slate-300"}`}></span>
-                Associated pain/discomfort evaluation
-              </li>
-              <li className="flex items-center text-xs text-slate-600 dark:text-slate-400">
-                <span className={`w-1.5 h-1.5 rounded-full mr-2 ${metCriteria.history ? "bg-teal-500" : "bg-slate-300"}`}></span>
-                Medical history & medication review
-              </li>
-              <li className="flex items-center text-xs text-slate-600 dark:text-slate-400">
-                <span className={`w-1.5 h-1.5 rounded-full mr-2 ${metCriteria.smoke ? "bg-teal-500" : "bg-slate-300"}`}></span>
-                Lifestyle & comorbidity screening
-              </li>
-            </ul>
-          </div>
-          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
-            Total Dialogue Turn Count: <span className="font-bold text-slate-600 dark:text-slate-300">{messages.length} lines</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Strengths & Improvements */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Strengths */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6">
-          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200 mb-4 flex items-center">
-            <CheckCircle className="w-4.5 h-4.5 mr-1.5 text-teal-600 dark:text-teal-400" />
-            Clinical Strengths & Insights
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <h3 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <CheckCircle className="h-4 w-4 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+            Six-area checklist
           </h3>
-          <ul className="space-y-3">
-            {feedbackPoints.map((point, index) => (
-              <li key={index} className="flex items-start space-x-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                <span className="text-teal-600 dark:text-teal-400 mt-0.5">✓</span>
-                <span>{point}</span>
+          <p className="mb-3 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            A matched word is not proof that the topic was assessed adequately.
+          </p>
+          <ul className="space-y-2.5">
+            {assessment.criteria.map((criterion) => (
+              <li key={criterion.id} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
+                {criterion.observed ? (
+                  <CheckCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+                ) : (
+                  <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block">{criterion.label}</span>
+                  {criterion.matchedTerms.length > 0 && (
+                    <span className="mt-0.5 block text-[10px] text-slate-600 dark:text-slate-400">
+                      Matched: {criterion.matchedTerms.join(", ")}
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 text-[10px] font-semibold text-slate-600 dark:text-slate-400">
+                  {criterion.observed ? "Observed" : "Not observed"}
+                </span>
               </li>
             ))}
           </ul>
-        </div>
+          <div className="mt-4 border-t border-slate-200 pt-4 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-300">
+            Rubric: <span className="font-semibold">{assessment.rubric}</span> · Messages:{" "}
+            <span className="font-semibold">{messages.length}</span>
+          </div>
+        </section>
+      </div>
 
-        {/* Improvements */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6">
-          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200 mb-4 flex items-center">
-            <AlertCircle className="w-4.5 h-4.5 mr-1.5 text-amber-500" />
-            Recommended Improvements
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <CheckCircle className="h-5 w-5 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+            Observed strengths
           </h3>
-          <ul className="space-y-3">
-            {improvements.map((point, index) => (
-              <li key={index} className="flex items-start space-x-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                <ArrowRight className="w-3.5 h-3.5 text-amber-500 mt-0.5 flex-shrink-0" />
+          <ul className="space-y-3.5">
+            {assessment.strengths.length > 0 ? (
+              assessment.strengths.map((point) => (
+                <li key={point} className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                  <span className="mt-0.5 text-teal-800 dark:text-teal-300" aria-hidden="true">✓</span>
+                  <span>{point}</span>
+                </li>
+              ))
+            ) : (
+              <li className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                No checklist terms were observed in the recorded doctor messages.
+              </li>
+            )}
+            {assessment.empathyTerms.length > 0 && (
+              <li className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                <span className="mt-0.5 text-teal-800 dark:text-teal-300" aria-hidden="true">✓</span>
+                <span>Supportive-language markers matched: {assessment.empathyTerms.join(", ")}.</span>
+              </li>
+            )}
+          </ul>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <AlertCircle className="h-5 w-5 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+            Areas to practice
+          </h3>
+          <ul className="space-y-3.5">
+            {assessment.areasToPractice.map((point) => (
+              <li key={point} className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
                 <span>{point}</span>
               </li>
             ))}
+            {assessment.empathyTerms.length === 0 && (
+              <li className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                <span>Consider language that acknowledges the patient&apos;s concerns; this rubric only detects a limited phrase list.</span>
+              </li>
+            )}
           </ul>
-        </div>
+        </section>
       </div>
 
-      {/* Transcript Section */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6">
-        <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200 mb-4 flex items-center">
-          <FileText className="w-4.5 h-4.5 mr-1.5 text-teal-600" />
-          Consultation Transcript Log
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+        <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+          <FileText className="h-5 w-5 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+          Consultation transcript
         </h3>
-        <div className="max-h-80 overflow-y-auto space-y-3 border border-slate-100 dark:border-slate-800 rounded-xl p-4 bg-slate-50/50 dark:bg-slate-950/10">
-          {messages.map((msg, index) => (
-            <div key={index} className="flex flex-col space-y-1 pb-2 border-b border-slate-100 dark:border-slate-800 last:border-0 last:pb-0">
-              <span className={`text-[10px] font-bold uppercase tracking-wider ${
-                msg.sender === "doctor" ? "text-teal-600 dark:text-teal-400" : "text-indigo-600 dark:text-indigo-400"
-              }`}>
-                {msg.sender === "doctor" ? "Doctor" : `Patient (${patientName})`}
-              </span>
-              <p className="text-xs text-slate-700 dark:text-slate-355 leading-relaxed">{msg.text}</p>
-            </div>
-          ))}
+        <div className="max-h-[min(60vh,520px)] space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-950/50 sm:p-4">
+          {messages.length > 0 ? messages.map((message) => (
+            <article key={message.id} className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <span className={`text-[10px] font-bold uppercase tracking-wide ${
+                  message.sender === "doctor" ? "text-teal-800 dark:text-teal-300" : "text-indigo-800 dark:text-indigo-300"
+                }`}>
+                  {message.sender === "doctor"
+                    ? "Doctor"
+                    : `${message.isMock ? "Mock patient" : "Patient"} · ${patient.name}`}
+                </span>
+                <time className="text-[10px] text-slate-600 dark:text-slate-400" dateTime={new Date(message.timestamp).toISOString()}>
+                  {new Date(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </time>
+              </div>
+              <p className="whitespace-pre-line text-sm leading-relaxed text-slate-800 [overflow-wrap:anywhere] dark:text-slate-200">
+                {message.text}
+              </p>
+            </article>
+          )) : (
+            <p className="py-6 text-center text-sm text-slate-600 dark:text-slate-400">
+              No messages in this consultation.
+            </p>
+          )}
         </div>
-      </div>
+      </section>
     </div>
   );
 }
