@@ -2,37 +2,53 @@
 
 ## Outcome
 
-**Deployment blocked before production changes.** The existing Netlify project's repository association, production branch, Node.js runtime, and production environment variables could not be verified. No GitHub commit, push, merge, or Netlify deployment was made.
+**AI Clinical Patient Simulator 2.0 was published successfully** to the existing Netlify site at [https://aipatient.netlify.app](https://aipatient.netlify.app). The existing site and URL were reused; no additional site was created.
 
-The existing production URL remains `https://aipatient.netlify.app`; this work did not modify it.
-
-## Deployment gate
+## Verified project and safety configuration
 
 | Check | Result |
 | --- | --- |
-| Local development branch | `improvement/clinical-simulator-v2` |
-| Local HEAD | `8f7befee219c93409287ee3c2d053f05bf1ec6b8` |
-| Remote `main` observed | `8f7befee219c93409287ee3c2d053f05bf1ec6b8` |
-| Netlify CLI status | Blocked: `netlify status` reported “Not logged in” |
-| Local Netlify linkage | No `.netlify/state.json` and no `netlify.toml` found |
-| Netlify repository and production branch | Unverified |
-| Netlify Node.js runtime | Unverified |
-| Production `GEMINI_LIVE_ENABLED` setting | Unverified |
-| GitHub commit/push/merge | Not attempted |
-| Netlify deployment | Not attempted |
-| Production smoke tests | Not run; no deployment was made |
+| Netlify project | `aipatient` |
+| Netlify project ID | `40f57b1f-9a9a-46e1-9e8e-356aebde395a` |
+| Existing project URL | `https://aipatient.netlify.app` |
+| Connected repository | `KeyToCoding/ai-patient-simulator` |
+| Production branch | `main` |
+| Previous production commit | `8f7befee219c93409287ee3c2d053f05bf1ec6b8` |
+| Production `GEMINI_LIVE_ENABLED` | Unset in production context; live mode remains disabled by the server default |
+| Production chat config endpoint | `GET /api/chat` returned HTTP 200 and `liveModeEnabled: false` |
+| Production `NODE_VERSION` override | Unset |
+| Netlify site Node version override | None reported by site build settings |
+| Repository Node version files | No `.nvmrc` or `.node-version` |
 
-The user-provided previous production base is `8f7befee219c93409287ee3c2d053f05bf1ec6b8`. The remote `main` branch was read and matched that SHA, but the currently deployed Netlify commit was not independently verified.
+With no Node version override, Netlify's documented build default is Node.js 24 ([Netlify available software](https://docs.netlify.com/build/configure-builds/available-software-at-build-time/)). This satisfies the `@google/genai` 3.6.1 requirement of Node.js `>=22.0.0` and Next.js 16.4.6 requirement of `>=20.9.0`. Local verification ran on Node.js 22.14.0.
 
-The application code fails closed for live Gemini unless the server is explicitly configured with `GEMINI_LIVE_ENABLED=true`; local regression tests cover this behavior. Production environment configuration could not be inspected, so this report does **not** claim that live Gemini is disabled in production.
+Only the non-secret `GEMINI_LIVE_ENABLED` and `NODE_VERSION` settings were queried. No API key or other secret value was read or displayed. No live Gemini request was made.
+
+## GitHub release
+
+- Development branch: `improvement/clinical-simulator-v2`
+- Application release commit: `8afd7b0bd4ffff5850ee99f9ec8fd94aa2783173`
+- Previous production commit preserved as the release commit's parent: `8f7befee219c93409287ee3c2d053f05bf1ec6b8`
+- `main` was verified at the previous commit immediately before integration.
+- Changes were integrated with a fast-forward-only update and pushed without force.
+- Remote `main` was verified at `8afd7b0bd4ffff5850ee99f9ec8fd94aa2783173` after the push.
+
+## Netlify deployment
+
+- Production deploy ID: `6b0c13856e61ee2c16caa308`
+- Branch: `main`
+- Commit: `8afd7b0bd4ffff5850ee99f9ec8fd94aa2783173`
+- Netlify status: `ready`
+- Published at: `2026-11-29T11:59:32.076Z`
+- Public URL: [https://aipatient.netlify.app](https://aipatient.netlify.app)
+
+The previous ready production deployment was ID `6b09911d76773b5846a390fa` for commit `8f7befee219c93409287ee3c2d053f05bf1ec6b8`.
 
 ## Local verification
 
-All requested local checks completed successfully on the development worktree:
-
-| Command | Result |
+| Check | Result |
 | --- | --- |
-| `npm ci` | Passed; 402 packages installed, 0 vulnerabilities; emitted a deprecation warning for `node-domexception@1.0.0` |
+| `npm ci` | Passed in the prior final package verification; 402 packages installed, 0 vulnerabilities. It emitted a `node-domexception@1.0.0` deprecation warning. |
 | `npm test` | Passed: 16 tests, 0 failures |
 | `npm run lint` | Passed |
 | `npx tsc --noEmit` | Passed |
@@ -40,44 +56,43 @@ All requested local checks completed successfully on the development worktree:
 | `npm audit` | Passed; 0 vulnerabilities |
 | `git diff --check` | Passed |
 
-The package/runtime review recorded Next.js 16.4.6 requiring Node.js `>=20.9.0` and `@google/genai` 3.6.1 requiring Node.js `>=22.0.0`; local Node.js was 22.14.0. The Netlify runtime remains unverified.
+## Production smoke tests
 
-No live AI provider calls were made. No production credentials were accessed. No real patient information was used.
+Smoke tests were performed on the public HTTPS URL after Netlify reported the release commit ready:
 
-## Backup
+- The application loaded with the **Local mock** status visible.
+- Patient chart and case directory loaded; switching from Jane Cohen to Aarav Sharma updated the active chart and consultation.
+- The standard greeting and a follow-up question returned visibly labeled mock-patient responses.
+- Hindi input produced a Hindi mock response; the Hindi microphone-language selection was reflected in the UI.
+- The session timer advanced during the consultation.
+- Completing the consultation opened the educational feedback dashboard with the selected fictional case, transcript, checklist, and non-clinical disclaimer.
+- “Start new case” returned to the consultation workspace.
+- The report-download button displayed “JSON report prepared for download. It was not uploaded or saved online.” The browser automation harness did not expose a download event, so an actual downloaded production file was **not independently inspected** in this smoke test. The local export and JSON contents had been verified in the prior package verification.
+- At 360, 390, 768, 1024, and 1440 px, the tested production feedback view had no horizontal overflow. At 360 px, the consultation view retained visible patient tabs, message input, and microphone control.
+- Production `GET /api/chat` returned `liveModeEnabled: false`.
 
-A fresh pre-deployment backup was created and hash-verified at:
+Physical microphone capture and audible TTS remain device/browser-dependent and were not part of this production smoke test.
+
+## Backup and rollback
+
+The hash-verified pre-deployment backup remains at:
 
 `C:\Users\karti\AppData\Local\AIClinicalSimulatorBackups\20261129-171307-release-gate`
 
-It contains copies of the verified source ZIP, unified patch, package manifests, synthetic browser-export sample, pre-safety checkpoint, and rollback instructions. The source ZIP SHA-256 is `6621f78eb65c7147a25e6661bcfe7f6c4b80b8f6f7c82705eeba302817b8aee8`. See `backup-manifest.json` in that directory for all copied-file hashes.
+Its source ZIP SHA-256 is `6621f78eb65c7147a25e6661bcfe7f6c4b80b8f6f7c82705eeba302817b8aee8`. Per-file hashes are recorded in `backup-manifest.json` in that directory.
 
-The application source was verified against the package before this deployment report was added. This report is an administrative record created after that package verification; no application implementation was changed during this deployment attempt.
+Rollback reference: the prior production commit and deployment remain available:
 
-## Production checks and limitations
+- Commit: `8f7befee219c93409287ee3c2d053f05bf1ec6b8`
+- Netlify deployment: `6b09911d76773b5846a390fa`
 
-Not verified because the deployment gate failed:
+If rollback is needed, use the existing Netlify project's deploy restore for that prior deployment or revert the release commit with a new commit. Do not force-push. See [rollback instructions](./ROLLBACK_INSTRUCTIONS.md).
 
-- That the existing Netlify site is connected to `KeyToCoding/ai-patient-simulator` and uses `main` for production.
-- The production Node.js version and environment variable values.
-- The deployed commit, deployment status, and build logs.
-- Production dashboard, patient selection, mock consultation, bilingual interaction, report download, responsive behavior, and live-mode status.
+## Final status and limitations
 
-Local tests/build and earlier local mock-mode/browser checks do not substitute for production verification.
+The application release was confirmed live at the existing URL. No production settings were changed, public live Gemini remains disabled, and no real patient information or paid AI calls were used. The production download event could not be independently observed by the browser harness; physical voice hardware remains unverified.
 
-## Rollback
-
-No production change occurred, so no production rollback is required. The observed remote `main` remains at the prior base SHA. For a future authorized release, preserve that SHA as the rollback reference and use the repository's [rollback instructions](./ROLLBACK_INSTRUCTIONS.md); do not force-push.
-
-## Final Git status
-
-- Branch: `improvement/clinical-simulator-v2`
-- HEAD: `8f7befee219c93409287ee3c2d053f05bf1ec6b8`
-- Staged paths: 0
-- Working tree: contains the previously prepared, uncommitted implementation and documentation changes, plus this report.
-- Remote `main`: `8f7befee219c93409287ee3c2d053f05bf1ec6b8` when checked.
-
-No deployment was claimed or performed. Before any future publication, an authorized Netlify account must verify the existing site's repository, production branch, runtime, and production environment configuration.
+The application release commit and its ready Netlify deployment are recorded above. This report was updated after that deployment as a documentation-only follow-up; it does not change application behavior.
 
 ## File-by-file change inventory
 
@@ -117,7 +132,7 @@ No deployment was claimed or performed. Before any future publication, an author
 - `docs/DEPLOYMENT_READINESS.md`
 - `docs/FINAL_IMPLEMENTATION_REPORT.md`
 - `docs/FINAL_PACKAGE_VERIFICATION.md`
-- `docs/FINAL_DEPLOYMENT_REPORT.md` — this blocked deployment record.
+- `docs/FINAL_DEPLOYMENT_REPORT.md` — this deployment record.
 - `docs/KNOWN_LIMITATIONS.md`
 - `docs/PHASE1_UI_UX_REPORT.md`
 - `docs/ROLLBACK_INSTRUCTIONS.md`
