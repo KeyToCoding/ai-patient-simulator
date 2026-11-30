@@ -1,5 +1,6 @@
 "use client";
 
+import { detectLanguage } from "@/backend/language";
 import React, {
   useState,
   useEffect,
@@ -216,8 +217,8 @@ export default function ChatInterface({
         
         const utterance = new SpeechSynthesisUtterance(text);
         
-        // Detect if text contains Hindi characters (Devanagari)
-        const isHindiText = /[\u0900-\u097F]/.test(text);
+        // Prefer the Hindi locale for both Hindi scripts and Roman Hindi.
+        const isHindiText = detectLanguage(text) !== "english";
         utterance.lang = isHindiText ? "hi-IN" : "en-IN";
 
         const isMale = patientGender.toLowerCase() === "male";

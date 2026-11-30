@@ -56,7 +56,7 @@ describe("consultation mode selection", () => {
     );
 
     assert.equal(result.isMock, true);
-    assert.match(result.text, /case details/i);
+    assert.match(result.text, /didn't hurt/i);
     assert.equal(providerCalls, 0);
   });
 
@@ -316,22 +316,10 @@ describe("language, mock responses, assessment and export", () => {
   });
 
   it("does not infer unrecorded pain, fever, or smoking status in mock mode", () => {
-    const painReply = getMockResponse(
-      "Are you in pain?",
-      jane.name,
-      jane.complaint,
-      jane.history,
-    );
-    const smokingReply = getMockResponse(
-      "Do you smoke?",
-      jane.name,
-      jane.complaint,
-      jane.history,
-    );
-
-    assert.match(painReply, /painless/i);
-    assert.doesNotMatch(painReply, /I am experiencing pain/i);
-    assert.match(smokingReply, /not in my case information/i);
+    const painReply = getMockResponse([doctorMessage], jane);
+    const smokingReply = getMockResponse([{ sender: "doctor", text: "Do you smoke?" }], jane);
+    assert.match(painReply, /didn't hurt/i);
+    assert.match(smokingReply, /not sure/i);
     assert.doesNotMatch(smokingReply, /I do not smoke/i);
   });
 
