@@ -1,3 +1,4 @@
+import { authorizePilot, pilotConfigured } from "@/backend/livePilot";
 import { PATIENTS } from "@/db/patients";
 import {
   ChatServiceError,
@@ -58,7 +59,7 @@ function serviceErrorResponse(error: ChatServiceError): Response {
 
 export function createChatPostHandler(
   dependencies: ChatHandlerDependencies = {
-    isLiveModeEnabled,
+    isLiveModeEnabled: () => isLiveModeEnabled() && pilotConfigured(),
     getApiKey: () => process.env.GEMINI_API_KEY,
     processRequest: processChatRequest,
   },
@@ -94,7 +95,9 @@ export function createChatPostHandler(
         );
       }
 
+      const reserveAttempt = validated.mode === "live" ? authorizePilot(request) : undefined;
       const result = await dependencies.processRequest({
+        reserveAttempt,
         ...validated,
         apiKey,
         signal: request.signal,
@@ -124,7 +127,7 @@ export function createChatPostHandler(
 
 export function GET(): Response {
   return jsonResponse({
-    liveModeEnabled: isLiveModeEnabled(),
+    liveModeEnabled: isLiveModeEnabled() && pilotConfigured(),
   });
 }
 

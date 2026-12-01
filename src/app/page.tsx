@@ -1,5 +1,7 @@
 "use client";
 
+import { PersonalGeminiSession } from "@/frontend/byok";
+import PersonalKeySettings from "@/frontend/components/PersonalKeySettings";
 import React, { useState, useEffect, useRef } from "react";
 import { Settings, RefreshCw, Clock, Stethoscope, AlertCircle, ToggleLeft, ToggleRight, X } from "lucide-react";
 import PatientFile from "@/frontend/components/PatientFile";
@@ -20,6 +22,9 @@ export default function Home() {
   const [timerActive, setTimerActive] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [isMockMode, setIsMockMode] = useState(true);
+  const [personal] = useState(() => new PersonalGeminiSession());
+  const [personalActive, setPersonalActive] = useState(false);
+  const [pilotInvite, setPilotInvite] = useState("");
   const [settingsMockMode, setSettingsMockMode] = useState(true);
   const [liveModeAvailability, setLiveModeAvailability] = useState<
     "checking" | "enabled" | "disabled" | "error"
@@ -41,7 +46,7 @@ export default function Home() {
   const requestGenerationRef = useRef(0);
   const requestInFlightRef = useRef(false);
   const messageIdRef = useRef(0);
-  const modeSelectionMadeRef = useRef(false);
+
   const liveModeEnabled = liveModeAvailability === "enabled";
 
   useEffect(() => {
@@ -94,20 +99,14 @@ export default function Home() {
 
           if (!isMounted) return;
           setLiveModeAvailability(data.liveModeEnabled ? "enabled" : "disabled");
-          if (!data.liveModeEnabled) {
+          if (!data.liveModeEnabled && !personal.connected) {
             setIsMockMode(true);
             localStorage.setItem("mock_mode_active", "true");
-          } else if (
-            storedMockMode === "false" &&
-            !modeSelectionMadeRef.current &&
-            requestGenerationRef.current === 0
-          ) {
-            setIsMockMode(false);
           }
         } catch {
           if (!isMounted) return;
           setLiveModeAvailability("error");
-          setIsMockMode(true);
+          if (!personal.connected) setIsMockMode(true);
           localStorage.setItem("mock_mode_active", "true");
         }
       };
@@ -117,7 +116,7 @@ export default function Home() {
         isMounted = false;
       };
     }
-  }, []);
+  }, [personal]);
 
   useEffect(() => {
     return () => {
@@ -219,8 +218,10 @@ export default function Home() {
   };
 
   const handleSaveSettings = (useMock: boolean) => {
-    const selectedMockMode = useMock || !liveModeEnabled;
-    modeSelectionMadeRef.current = true;
+    const selectedMockMode = useMock || (!liveModeEnabled && !personal.connected);
+    if (selectedMockMode) { personal.clear(); setPersonalActive(false); }
+
+    if (selectedMockMode) setPilotInvite("");
     if (selectedMockMode !== isMockMode) cancelActiveRequest();
     setIsMockMode(selectedMockMode);
     localStorage.setItem("mock_mode_active", String(selectedMockMode));
@@ -273,32 +274,38 @@ export default function Home() {
     const currentPatient = PATIENTS[activePatientIndex];
 
     try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          mode: isMockMode ? "mock" : "live",
-          patientId: currentPatient.id,
-          messages: updatedMessages.map((m) => ({
-            sender: m.sender,
-            text: m.text,
-          })),
-        }),
-      });
+      let data: unknown;
+      if (personalActive && !isMockMode) {
+        data = await personal.reply(currentPatient, updatedMessages, controller.signal);
+      } else {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(!isMockMode && pilotInvite ? { Authorization: "Bearer " + pilotInvite } : {}),
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            mode: isMockMode ? "mock" : "live",
+            patientId: currentPatient.id,
+            messages: updatedMessages.map((m) => ({
+              sender: m.sender,
+              text: m.text,
+            })),
+          }),
+        });
 
-      const data: unknown = await response.json();
-      if (!response.ok) {
-        const message =
-          typeof data === "object" &&
-          data !== null &&
-          "error" in data &&
-          typeof data.error === "string"
-            ? data.error
-            : "The consultation could not be completed. Try again later.";
-        throw new Error(message);
+        data = await response.json();
+        if (!response.ok) {
+          const message =
+            typeof data === "object" &&
+            data !== null &&
+            "error" in data &&
+            typeof data.error === "string"
+              ? data.error
+              : "The consultation could not be completed. Try again later.";
+          throw new Error(message);
+        }
       }
 
       if (
@@ -393,7 +400,7 @@ export default function Home() {
               aria-label={`Simulation mode: ${isMockMode ? "local mock" : "Gemini"}`}
               className="inline-flex h-2.5 w-2.5 items-center justify-center rounded-full bg-teal-700 ring-2 ring-teal-100 dark:bg-teal-400 dark:ring-teal-950 sm:h-auto sm:w-auto sm:rounded-full sm:border sm:border-teal-200 sm:bg-teal-50 sm:px-2.5 sm:py-1 sm:text-[10px] sm:font-semibold sm:text-teal-800 sm:ring-0 dark:sm:border-teal-900 dark:sm:bg-teal-950/50 dark:sm:text-teal-300"
             >
-              <span className="sr-only sm:not-sr-only">{isMockMode ? "Local mock" : "Gemini mode"}</span>
+              <span className="sr-only sm:not-sr-only">{isMockMode ? "Scripted demo" : personalActive ? "Gemini · your key" : "Gemini pilot"}</span>
             </span>
             {/* Session Timer */}
             <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold tabular-nums text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 sm:gap-2 sm:px-3.5">
@@ -709,6 +716,13 @@ export default function Home() {
                 </span>
               </div>
 
+              <PersonalKeySettings session={personal} onConnect={() => {
+                cancelActiveRequest(); setPersonalActive(true); setIsMockMode(false);
+                setSettingsMockMode(false); setPilotInvite(""); setApiError(null);
+              }} onRemove={() => {
+                cancelActiveRequest(); personal.clear(); setPersonalActive(false);
+                setIsMockMode(true); setSettingsMockMode(true); setApiError(null);
+              }} />
               {/* API Mode Toggle */}
               <div className="space-y-1.5">
                 <div role="group" aria-label="Simulation mode" className="grid grid-cols-2 gap-2">
@@ -724,14 +738,14 @@ export default function Home() {
                   >
                     Local Mock Simulator
                     <span className="block text-[9px] font-normal text-slate-400 dark:text-slate-500 mt-0.5 font-sans">
-                      No API Key required
+                      Scripted demo · no AI generation
                     </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setSettingsMockMode(false)}
-                    disabled={!liveModeEnabled}
+                    disabled={!liveModeEnabled || personalActive}
                     aria-pressed={!settingsMockMode}
                     className={`min-h-14 rounded-xl border px-3 py-2 text-center text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                       !settingsMockMode
@@ -739,9 +753,9 @@ export default function Home() {
                         : "bg-slate-50 dark:bg-slate-800 border-slate-200 text-slate-500 enabled:hover:border-slate-300"
                     }`}
                   >
-                    Gemini Live Patient
+                    Shared Gemini pilot
                     <span className="block text-[9px] font-normal text-slate-400 dark:text-slate-500 mt-0.5 font-sans">
-                      Uses the server-configured Gemini key
+                      Invitation required
                     </span>
                   </button>
                 </div>
@@ -754,7 +768,7 @@ export default function Home() {
               )}
               {liveModeAvailability === "disabled" && (
                 <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                  Live Gemini mode is disabled by the server. Local mock consultations remain available.
+                  The shared Gemini pilot is disabled. You can use your own key or the scripted demo.
                 </p>
               )}
               {liveModeAvailability === "error" && (
@@ -763,7 +777,14 @@ export default function Home() {
                 </p>
               )}
 
-              {!settingsMockMode && (
+              {!settingsMockMode && !personalActive && liveModeEnabled && (
+                <label className="block text-sm">Pilot invitation
+                  <input type="password" autoComplete="off" maxLength={128} value={pilotInvite}
+                    onChange={event => setPilotInvite(event.target.value.trim())}
+                    className="block w-full rounded border p-2" />
+                </label>
+              )}
+              {!settingsMockMode && !personalActive && (
                 <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
                   Live mode uses GEMINI_API_KEY configured on the server. No API key is stored in this browser. Live requests may incur provider usage or charges.
                 </p>
@@ -806,6 +827,7 @@ export default function Home() {
                 Cancel
               </button>
               <button
+                disabled={!settingsMockMode && !personalActive && !pilotInvite}
                 onClick={() => handleSaveSettings(settingsMockMode)}
                 className="flex-1 px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition-all shadow-sm shadow-teal-500/10"
               >

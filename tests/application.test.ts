@@ -98,7 +98,7 @@ describe("consultation mode selection", () => {
         createProvider: () =>
           providerWith(async (params) => {
             models.push(params.model);
-            if (models.length < 3) {
+            if (models.length < GEMINI_MODEL_FALLBACKS.length) {
               throw Object.assign(new Error("Model not found"), { status: 404 });
             }
             return providerResponse("Fallback response.");
@@ -106,8 +106,8 @@ describe("consultation mode selection", () => {
       },
     );
 
-    assert.equal(result.modelUsed, GEMINI_MODEL_FALLBACKS[2]);
-    assert.deepEqual(models, GEMINI_MODEL_FALLBACKS.slice(0, 3));
+    assert.equal(result.modelUsed, GEMINI_MODEL_FALLBACKS.at(-1));
+    assert.deepEqual(models, GEMINI_MODEL_FALLBACKS);
   });
 
   it("does not retry or expose provider details for a rate-limit error", async () => {

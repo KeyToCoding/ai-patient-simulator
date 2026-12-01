@@ -32,11 +32,17 @@ Open [http://localhost:3000](http://localhost:3000). Local Mock mode is selected
 
 ### Optional Gemini Live mode
 
-Live mode is disabled unless the server has `GEMINI_LIVE_ENABLED` set to the exact string `true`. It also requires `GEMINI_API_KEY` in the server environment. The browser cannot enable live mode by itself, and the settings control remains disabled unless the server reports the opt-in. Mock mode remains the default and does not use Gemini.
+Live mode is disabled unless the server has `GEMINI_LIVE_ENABLED` set to the exact string `true`. It also requires `GEMINI_API_KEY` in the server environment. The browser cannot enable shared server credentials by itself, and the settings control remains disabled unless the server reports the opt-in. Mock mode remains the default and does not use Gemini.
 
-Do not set the live-mode flag for an unauthenticated public deployment. The API has no authentication or distributed quota controls; enabling the flag can expose the server key to provider-cost abuse. For local private testing only, configure server variables in an untracked `.env.local` file. Never use a `NEXT_PUBLIC_` variable, enter a key in browser storage, or commit a key.
+The live pilot also requires a private invitation and an atomic Redis quota. Configure server-only `PILOT_INVITE_SHA256` (the lowercase SHA-256 hex digest of a random 32–128 character base64url invitation), `UPSTASH_REDIS_REST_URL` (HTTPS), and `UPSTASH_REDIS_REST_TOKEN`. Use a dedicated persistent, non-evicting Redis database. Keep all secrets out of source and browser storage. The tester enters the invitation in Settings; it stays in tab memory. Never enter the Gemini key there.
+
+Each provider attempt, including a fallback, must reserve quota. The shared pilot allows six attempts per minute and sixty lifetime attempts across all instances. Expired or deleted counter data would invalidate that budget. Use a free-tier-only provider project for a zero-spend trial and keep live disabled until the trial is approved. This single-invitation pilot is intended for a private evaluator.
 
 When enabled, live mode sends consultation text and selected fictional case facts to Google's Gemini service, and provider usage may incur charges. This repository's tests use injected fake providers; no live provider call is needed to run tests or the mock simulator.
+
+### Personal Gemini key (BYOK)
+
+On mobile or desktop, open Settings, enter your own key in the masked personal-key field and select **Check key and use Gemini**. This checks Google's model-list endpoint. A successful chat additionally verifies generation access. The key never passes through the site's API or browser storage. Reload the tab, remove the connected key, or apply demo mode to clear it. Other tabs start in demo mode. Google receives the fictional case and conversation for inference. Your own Google project controls billing and quotas. Anyone who can inspect your running browser or install a privileged extension can access tab memory, so use only a trusted device.
 
 ## Validation commands
 
@@ -58,10 +64,10 @@ Current desktop and mobile previews were captured during the local implementatio
 
 - Do not enter real patient information or other sensitive data.
 - Browser consultation state is in memory; selected case, voice preference, and mock/voice settings may be stored in `localStorage`.
-- The legacy browser API-key value is removed when the application loads. API keys are not collected by the UI.
+- The legacy browser API-key value is removed when the application loads. Personal keys entered in Settings are held in tab memory and sent directly to Google.
 - Mock mode does not contact Gemini. Live mode is server-disabled unless `GEMINI_LIVE_ENABLED=true` and transmits conversation content using the server-only `GEMINI_API_KEY`.
 - JSON export is generated in the browser and downloaded locally. There is no session database or online persistence.
-- The public chat endpoint has request-size and shape validation, but no authentication or distributed rate limiting. Do not treat the current application as production-ready for untrusted public use.
+- Public demo access is independent of the invitation-only live pilot. Live errors are visible and the student may explicitly switch to demo mode.
 
 Review [docs/SECURITY_REVIEW.md](./docs/SECURITY_REVIEW.md), [docs/KNOWN_LIMITATIONS.md](./docs/KNOWN_LIMITATIONS.md), and [docs/DEPLOYMENT_READINESS.md](./docs/DEPLOYMENT_READINESS.md) before considering any deployment.
 
