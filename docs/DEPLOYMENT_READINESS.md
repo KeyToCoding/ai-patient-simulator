@@ -1,31 +1,40 @@
-# Deployment Readiness
+# Deployment Configuration and Release Workflow
 
-**Status: Not approved for deployment.**
+## Existing Netlify site
 
-All changes are local on `improvement/clinical-simulator-v2`. No commit, push, merge, hosting change, or deployment was performed. The live Netlify application's source commit is still unknown.
+The existing production site is <https://aipatient.netlify.app>. Its current dashboard configuration was inspected read-only:
 
-## Verified locally
+| Setting | Verified value |
+|---|---|
+| Connected repository | `KeyToCoding/ai-patient-simulator` |
+| Framework | Next.js |
+| Base directory | `/` |
+| Package directory | Unset |
+| Build command | `npm run build` |
+| Publish directory | `.next` |
+| Functions directory | `netlify/functions` |
+| Production branch | `main` |
+| Branch deploys | Production branch only |
+| Pull-request deploy previews | Enabled |
+| Untrusted deploys | Approval required |
+| Build image | Ubuntu Noble 24.04 |
+| `NODE_VERSION` override | Unset |
 
-- `npm ci`, the 16-test suite, lint, TypeScript, dependency audit, production build, and `git diff --check` passed; exact output is in [TEST_RESULTS.md](./TEST_RESULTS.md).
-- Installed runtime requirements are Next.js `>=20.9.0` and `@google/genai` `>=22.0.0`; local Node.js `22.14.0` satisfies both.
-- A local production server returned HTTP 200 for `/`; `GET /api/chat` reported `liveModeEnabled: false`. A synthetic live-mode POST returned HTTP 503 with `live_mode_disabled` before key lookup or provider processing.
-- A local mock consultation and Hindi message were exercised. Tests use injected providers only; no live provider call was made.
-- The actual browser-downloaded JSON was parsed and checked for the canonical fictional case, six transcript messages, mock response markers, and six-area educational assessment.
-- Responsive viewport checks at 360, 390, 768, 1024, and 1440 CSS pixels found no document/body horizontal overflow.
-- Browser speech APIs were present, but microphone permission was denied in the browser environment. The UI surfaced the denial and retained text input; physical microphone capture and audible TTS playback remain unverified.
-- No production environment variable, secret, Netlify setting, or live deployment was accessed or changed.
+These are recorded site settings, not values changed by this project documentation. Use the Netlify dashboard to confirm current deployment status and deployed commit.
 
-## Required before any future release proposal
+## Release workflow
 
-1. Confirm the exact Git branch/commit used by the Netlify site and its build configuration.
-2. Verify the hosting Node runtime supports `@google/genai`'s declared Node.js `>=22.0.0` requirement. The actual Netlify runtime is unknown.
-3. Keep `GEMINI_LIVE_ENABLED` unset in public hosting. If private live use is later approved, add authentication or robust distributed rate/quota controls and cost limits before configuring the server key and flag.
-4. Review provider data handling and document user consent/privacy expectations. Keep all test cases synthetic.
-5. Run clean CI checks and `npm audit` on the exact release commit.
-6. Manually verify mock mode and a permitted, budgeted live request in a non-production environment. No live request was made during this task.
-7. Prepare a rollback plan with the site owner and verify no session/database data can be modified; this application currently has no persistence.
-8. Obtain explicit user approval before any push, merge, production configuration change, or deployment.
+1. Push a release branch to the existing GitHub repository using a normal, non-force push.
+2. Open or update a pull request targeting `main`; review the complete diff, required GitHub checks, and its matching Netlify deploy preview.
+3. Keep the preview in Scripted demo mode for automated checks. Never enter a personal Gemini key or send a live provider request as part of deployment verification.
+4. Merge only after required checks and the preview pass. The existing Git-connected workflow should then build the production branch.
+5. Verify the production deploy status, deployment ID, source commit, site health, and critical UI paths in the Netlify dashboard and deployed website.
 
-## Rollback and change safety
+Do not use a direct production deploy command when the Git-connected workflow succeeds. Do not change the existing production settings as part of a routine application release.
 
-The branch is based on `8f7befee219c93409287ee3c2d053f05bf1ec6b8`; the working tree remains uncommitted. A pre-correction source snapshot and the final ZIP/patch are stored outside the repository; see [FINAL_PACKAGE_VERIFICATION.md](./FINAL_PACKAGE_VERIFICATION.md) and [ROLLBACK_INSTRUCTIONS.md](./ROLLBACK_INSTRUCTIONS.md). No production data was accessed or changed. Do not deploy this branch merely because the local build passes.
+## Gemini and persistence safety
+
+- Keep shared server-side Gemini access disabled on public hosting. Personal Gemini BYOK runs from each user's browser and does not require a server-side key.
+- Automated and synthetic browser checks must block provider requests. Do not enter real API keys into tests, screenshots, reports, or chat.
+- The application exports reports as local JSON downloads. No external database persistence is configured or required for deployment.
+- Do not enable billing, paid services, external persistence, or new production credentials as part of this workflow.

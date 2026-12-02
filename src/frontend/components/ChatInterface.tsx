@@ -13,6 +13,7 @@ import { Message } from "@/frontend/types";
 
 interface ChatInterfaceProps {
   messages: Message[];
+  awaitingRetry?: boolean;
   onSendMessage: (text: string) => Promise<boolean>;
   isTyping: boolean;
   onCompleteSimulation: () => void;
@@ -61,6 +62,7 @@ const getSpeechPlaybackSupport = () =>
 
 export default function ChatInterface({
   messages,
+  awaitingRetry,
   onSendMessage,
   isTyping,
   onCompleteSimulation,
@@ -205,8 +207,10 @@ export default function ChatInterface({
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputText.trim()) return;
-    const sent = await onSendMessage(inputText.trim());
-    if (sent) setInputText("");
+    if (awaitingRetry || isTyping) return;
+    const text = inputText.trim();
+    setInputText("");
+    await onSendMessage(text);
   };
 
   const speakText = useCallback((text: string): boolean => {
@@ -533,6 +537,7 @@ export default function ChatInterface({
 
           <label htmlFor="consultation-message" className="sr-only">Message to {firstName}</label>
           <input
+            maxLength={4000}
             id="consultation-message"
             type="text"
             value={inputText}
@@ -548,7 +553,7 @@ export default function ChatInterface({
 
           <button
             type="submit"
-            disabled={isTyping || !inputText.trim()}
+            disabled={isTyping || awaitingRetry || !inputText.trim()}
             aria-label="Send message"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-800 text-white shadow-sm transition-colors hover:bg-teal-900 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 dark:bg-teal-700 dark:hover:bg-teal-600 dark:disabled:bg-slate-700 dark:disabled:text-slate-400"
           >

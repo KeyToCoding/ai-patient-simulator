@@ -84,3 +84,20 @@ it("answers targeted questions about secondary symptoms and remembers repeated t
   assert.match(await interview("diya")("How much water do you drink?"), /five litres/);
   assert.match(await interview("rohan")("खुजली कहाँ होती है?"), /पूरे बदन/);
 });
+
+it("handles the five turns reported from Aarav's production consultation in order", async () => {
+  const ask = interview("aarav");
+  assert.match(await ask("Hello Mr. Aarav, I'm your doctor today. What brings you in?"), /chest/);
+  assert.match(await ask("Ky hua hai aapko"), /seene/);
+  assert.match(await ask("Heart mai v pain ho rha tha ky aapke"), /seena|seene/);
+  assert.match(await ask("Okay mai aapki treatment start krta hu abhi"), /ji.*theek/i);
+  assert.match(await ask("Okay"), /ji.*theek/i);
+});
+
+it("answers two distinct interview questions and separates recurrence from medical history", async () => {
+  const ask = interview("arjun");
+  assert.match(await ask("Do you have a cough and do you smoke?"), /blood.*pack/i);
+  assert.match(await ask("Pehle v hua tha kya?"), /yaad nahi/i);
+  assert.match(await ask("Aap tension mt lo."), /shukriya/i);
+  assert.match(await ask("Okay, let me examine you."), /okay, doctor/i);
+});

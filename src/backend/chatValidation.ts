@@ -2,7 +2,7 @@ import type { Patient } from "@/db/patients";
 import type { ChatMessage, ChatMode } from "./chatService";
 
 export const MAX_CHAT_REQUEST_BYTES = 64 * 1024;
-const MAX_MESSAGES = 40;
+const MAX_MESSAGES = 80;
 const MAX_MESSAGE_LENGTH = 4_000;
 const MAX_CONVERSATION_LENGTH = 32_000;
 
