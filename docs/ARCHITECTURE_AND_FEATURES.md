@@ -17,7 +17,7 @@
 | Mock consultation | Local keyword/template responses with English, Hindi, and Hinglish detection. No model request. |
 | Gemini Live mode | Disabled unless the server explicitly sets `GEMINI_LIVE_ENABLED=true`; then uses a server key and model fallbacks only when the selected model is unavailable. No live call is made by the test suite. |
 | Speech input/output | Browser-native recognition and synthesis, where supported; text input remains usable. |
-| Educational feedback | Six keyword-observation areas and supportive-language markers over doctor messages; no diagnostic-accuracy score. |
+| Educational feedback | Interview Coverage is the share of six rubric areas with a configured keyword match; supportive-language indicators count matching doctor messages. English, Hindi, and Hinglish terms are heuristic observations, not validated clinical or empathy scores. |
 | Session export | JSON report created in the browser and downloaded locally with a timestamped filename; there is no session database or persistence API. |
 | Client settings | Mock/live choice, selected case, speech preference, and voice selection. Browser settings may use `localStorage`; no API key is stored there by the current UI. |
 

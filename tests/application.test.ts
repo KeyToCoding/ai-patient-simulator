@@ -327,12 +327,35 @@ describe("language, mock responses, assessment and export", () => {
     const assessment = assessConsultation([
       { sender: "patient", text: "I have pain and a fever." },
       { sender: "doctor", text: "How long have you had the pain?" },
+      { sender: "patient", text: "मुझे दवा, बुखार, दर्द और चिंता है।" },
     ]);
 
     assert.equal(assessment.criteria.find((item) => item.id === "onset")?.observed, true);
     assert.equal(assessment.criteria.find((item) => item.id === "pain")?.observed, true);
     assert.equal(assessment.criteria.find((item) => item.id === "fever")?.observed, false);
+    assert.equal(assessment.criteria.find((item) => item.id === "history")?.observed, false);
+    assert.equal(assessment.empathyMessagesObserved, 0);
     assert.equal(assessment.totalCriteria, 6);
+  });
+
+  it("recognizes English, Hindi, and Hinglish rubric terms in doctor messages", () => {
+    const assessment = assessConsultation([
+      {
+        sender: "doctor",
+        text: "Yeh takleef kab se hai? Dard ya bukhar? Koi purani bimari ya dawa? Tambaku ya sharab? Bhookh aur wazan mein badlav? Main samajh sakta hoon; aap aaram se batayein.",
+      },
+      {
+        sender: "doctor",
+        text: "आपकी तकलीफ़ कब शुरू हुई? कोई दवा या पुरानी बीमारी? तंबाकू या शराब? भूख या वजन में बदलाव? मैं आपकी चिंता समझता हूँ और मदद के लिए हूँ।",
+      },
+    ]);
+
+    assert.equal(assessment.observedCriteria, 6);
+    assert.equal(assessment.empathyMessagesObserved, 2);
+    assert.ok(assessment.criteria.find((item) => item.id === "onset")?.matchedTerms.includes("kab se"));
+    assert.ok(assessment.criteria.find((item) => item.id === "history")?.matchedTerms.includes("पुरानी बीमारी"));
+    assert.ok(assessment.empathyTerms.includes("samajh sakta"));
+    assert.ok(assessment.empathyTerms.includes("चिंता"));
   });
 
   it("preserves the original English rubric topics and baseline keyword coverage", () => {

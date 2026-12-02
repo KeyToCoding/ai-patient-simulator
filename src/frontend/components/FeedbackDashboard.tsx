@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -33,6 +33,83 @@ function formatDuration(seconds: number): string {
   return `${minutes.toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
 }
 
+interface IndicatorRingProps {
+  title: string;
+  description: string;
+  value: string;
+  detail: string;
+  progress: number;
+  ariaLabel: string;
+  colorClass: string;
+}
+
+function IndicatorRing({
+  title,
+  description,
+  value,
+  detail,
+  progress,
+  ariaLabel,
+  colorClass,
+}: IndicatorRingProps) {
+  const [animated, setAnimated] = useState(false);
+  const circumference = 2 * Math.PI * 52;
+  const boundedProgress = Math.min(100, Math.max(0, progress));
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setAnimated(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  return (
+    <section className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{title}</h3>
+      <p className="mt-1 min-h-10 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+        {description}
+      </p>
+      <div
+        className="relative mt-3 flex h-36 w-36 items-center justify-center"
+        role="img"
+        aria-label={ariaLabel}
+      >
+        <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90" aria-hidden="true">
+          <circle
+            cx="64"
+            cy="64"
+            r="52"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="9"
+            className="text-slate-100 dark:text-slate-800"
+          />
+          <circle
+            cx="64"
+            cy="64"
+            r="52"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="9"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={
+              circumference * (1 - (animated ? boundedProgress : 0) / 100)
+            }
+            className={`motion-safe:transition-[stroke-dashoffset] motion-safe:duration-1000 motion-safe:ease-out ${colorClass}`}
+          />
+        </svg>
+        <div className="absolute flex flex-col items-center">
+          <span className="text-3xl font-extrabold tabular-nums text-slate-900 dark:text-slate-100">
+            {value}
+          </span>
+          <span className="mt-1 max-w-24 text-[10px] leading-tight text-slate-600 dark:text-slate-400">
+            {detail}
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function FeedbackDashboard({
   messages,
   onRestart,
@@ -46,6 +123,21 @@ export default function FeedbackDashboard({
     [messages],
   );
   const sessionDate = new Date(sessionStartedAt);
+  const doctorMessageCount = messages.filter(
+    (message) => message.sender === "doctor",
+  ).length;
+  const interviewCoverage =
+    assessment.totalCriteria === 0
+      ? 0
+      : Math.round(
+          (assessment.observedCriteria / assessment.totalCriteria) * 100,
+        );
+  const supportiveMessageCoverage =
+    doctorMessageCount === 0
+      ? 0
+      : Math.round(
+          (assessment.empathyMessagesObserved / doctorMessageCount) * 100,
+        );
 
   const handleDownloadReport = () => {
     let downloadUrl: string | null = null;
@@ -84,10 +176,10 @@ export default function FeedbackDashboard({
     }
   };
 
-  const empathySummary =
+  const supportiveSummary =
     assessment.empathyMessagesObserved > 0
-      ? `Supportive-language markers appeared in ${assessment.empathyMessagesObserved} doctor message${assessment.empathyMessagesObserved === 1 ? "" : "s"}.`
-      : "No configured supportive-language markers were observed in doctor messages.";
+      ? `Configured markers appeared in ${assessment.empathyMessagesObserved} of ${doctorMessageCount} doctor messages.`
+      : `No configured markers were observed in ${doctorMessageCount} doctor messages.`;
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 pb-6 sm:space-y-6">
@@ -98,12 +190,12 @@ export default function FeedbackDashboard({
               <ShieldCheck className="h-6 w-6" aria-hidden="true" />
             </span>
             <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl">
-              Consultation review
+              Simulation completed
             </h2>
           </div>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-            Educational keyword-based feedback. It does not assess diagnostic
-            correctness, clinical accuracy, or patient outcomes.
+            Review educational interview indicators, practice observations, and
+            your consultation transcript.
           </p>
           <div className="mt-4 flex flex-wrap gap-2 text-xs">
             <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
@@ -147,67 +239,30 @@ export default function FeedbackDashboard({
       </p>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <section className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-          <h3 className="mb-1 text-sm font-bold text-slate-900 dark:text-slate-100">
-            Interview topics observed
-          </h3>
-          <p className="mb-3 text-xs text-slate-600 dark:text-slate-400">
-            Checklist mentions only; not a diagnostic score
-          </p>
-          <div
-            className="relative flex h-36 w-36 items-center justify-center rounded-full border-[10px] border-slate-100 dark:border-slate-800"
-            role="img"
-            aria-label={`${assessment.observedCriteria} of ${assessment.totalCriteria} interview topics observed`}
-          >
-            <div className="flex flex-col items-center">
-              <span className="text-3xl font-extrabold text-slate-900 dark:text-slate-100">
-                {assessment.observedCriteria}/{assessment.totalCriteria}
-              </span>
-              <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                topics
-              </span>
-            </div>
-          </div>
-          <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
-            Counts unique rubric areas with at least one matched term.
-          </p>
-        </section>
+        <IndicatorRing
+          title="Interview Coverage"
+          description="Unique rubric areas with at least one matched term; not a measure of clinical completeness."
+          value={`${interviewCoverage}%`}
+          detail={`${assessment.observedCriteria} of ${assessment.totalCriteria} areas`}
+          progress={interviewCoverage}
+          ariaLabel={`${assessment.observedCriteria} of ${assessment.totalCriteria} interview areas had at least one matched term`}
+          colorClass="text-teal-700 dark:text-teal-400"
+        />
 
-        <section className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-          <h3 className="mb-1 text-sm font-bold text-slate-900 dark:text-slate-100">
-            Supportive language
-          </h3>
-          <p className="mb-3 text-xs text-slate-600 dark:text-slate-400">
-            Configured phrase matches in doctor messages
-          </p>
-          <div
-            className="relative flex h-36 w-36 items-center justify-center rounded-full border-[10px] border-teal-100 dark:border-teal-950"
-            role="img"
-            aria-label={`${assessment.empathyMessagesObserved} doctor messages contained configured supportive-language markers`}
-          >
-            <div className="flex flex-col items-center">
-              <span className="text-3xl font-extrabold text-slate-900 dark:text-slate-100">
-                {assessment.empathyMessagesObserved}
-              </span>
-              <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                messages
-              </span>
-            </div>
-          </div>
-          <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
-            {empathySummary}
-          </p>
-          {assessment.empathyTerms.length > 0 && (
-            <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
-              Matched terms: {assessment.empathyTerms.join(", ")}
-            </p>
-          )}
-        </section>
+        <IndicatorRing
+          title="Supportive Communication Indicators"
+          description={`${supportiveSummary} This is not an empathy rating.`}
+          value={`${assessment.empathyMessagesObserved}/${doctorMessageCount}`}
+          detail="doctor messages"
+          progress={supportiveMessageCoverage}
+          ariaLabel={`${assessment.empathyMessagesObserved} of ${doctorMessageCount} doctor messages contained configured supportive-language markers`}
+          colorClass="text-indigo-700 dark:text-indigo-400"
+        />
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
           <h3 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
             <CheckCircle className="h-4 w-4 text-teal-700 dark:text-teal-400" aria-hidden="true" />
-            Six-area checklist
+            Six-criterion history-taking analysis
           </h3>
           <p className="mb-3 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
             A matched word is not proof that the topic was assessed adequately.
@@ -241,6 +296,12 @@ export default function FeedbackDashboard({
         </section>
       </div>
 
+      <p className="px-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+        These keyword-based educational indicators do not assess diagnostic
+        correctness, clinical accuracy, patient outcomes, or actual empathy. A
+        matched term does not show that a topic was explored adequately.
+      </p>
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
           <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -263,7 +324,9 @@ export default function FeedbackDashboard({
             {assessment.empathyTerms.length > 0 && (
               <li className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
                 <span className="mt-0.5 text-teal-800 dark:text-teal-300" aria-hidden="true">✓</span>
-                <span>Supportive-language markers matched: {assessment.empathyTerms.join(", ")}.</span>
+                <span>
+                  Supportive-language markers matched: {assessment.empathyTerms.join(", ")}.
+                </span>
               </li>
             )}
           </ul>
@@ -284,7 +347,9 @@ export default function FeedbackDashboard({
             {assessment.empathyTerms.length === 0 && (
               <li className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
                 <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
-                <span>Consider language that acknowledges the patient&apos;s concerns; this rubric only detects a limited phrase list.</span>
+                <span>
+                  Consider language that acknowledges the patient&apos;s concerns; this rubric only detects a limited phrase list.
+                </span>
               </li>
             )}
           </ul>

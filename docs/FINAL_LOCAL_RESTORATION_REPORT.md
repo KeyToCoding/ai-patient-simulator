@@ -1,66 +1,100 @@
-# Final local restoration report
+# Final Local Restoration and Release Report
 
-## Outcome and isolation
+## Release status
 
-The simulator was restored in the isolated worktree at `restoration-worktree`, on local branch `restoration/local-ai-patient`, based on `caf54102cfd06df979cd50a8e6f4dcb6925ae9a0` (`origin/verification/mobile-byok-recovery`). The restoration changes remain uncommitted and local. No production deployment, GitHub branch, pull request, or production setting was changed.
+The local release candidate is prepared on `restoration/local-ai-patient`. The working Gemini integration and selected model configuration were not modified in this release-preparation work. No genuine Gemini requests were made; the user's earlier successful Aarav Sharma conversation with `gemini-3.5-flash-lite` remains user-reported evidence, not a live test repeated here.
 
-The original checkout, `Ai clinicalpatient enhanced`, remains clean on `main` at `7d30bafb5b436cbed51396efb2aabdf126cda796`; fetched `origin/main` is `feb0a9e4f647c3f7249a6ba1df4a110f664fdc13`, two commits ahead. The original archive, `Ai clinicalpatient enhanced.zip`, was preserved unchanged (SHA-256 `3D09690CA72DBB39335D3E5E70788EC55BA70993759D543787535463596DC87E`). Its embedded Git revision is `8f7befee`, but only 9 of its 47 non-secret source/configuration files match known Git revisions. The archive has no `.env` file and does not provide the personal-key workflow. It was therefore used for comparison, not as the restoration base.
+The application remains available at <http://127.0.0.1:3994>. The server-side Gemini mode remains disabled. Nothing was pushed, merged, deployed, or changed in production.
 
-A Git bundle of the original checkout and fetched refs was verified complete in `recovery-backups/before-restoration.bundle` (SHA-256 `15272CD5FE73F528DBF7352634278AAE8B1DE032B22CE937408E2AE164F7ADBF`). The original checkout, archive, and bundle are separate from the edited worktree.
+## Original archive comparison
 
-## Continuation update — 2 December 2026
+The supplied `AI_Patient_Simulator (3).zip` was inspected from an isolated source-only extraction. The archive and the previously verified `gemini-working-source-20261202-2239.zip` checkpoint were preserved unchanged. No archived credentials or environment files were used.
 
-The local production server was restarted on port 3994 and verified with HTTP 200; `/api/chat` reports `liveModeEnabled=false`. Settings is open. The user confirmed the selected project is Free tier with billing disabled, reported zero remaining/unknown requests, and authorized zero requests. No provider test was attempted. Genuine generation and realistic AI conversations remain unverified until the user confirms a positive remaining budget and explicitly authorizes it.
+| Area | Original project | Current local candidate |
+|---|---|---|
+| Branding and workspace | Clinical Simulation Suite identity with patient chart and consultation workspace | Retains the original identity and split chart/chat experience, with clearer simulation disclosures |
+| Patient scenarios | 15 case records and patient-specific clinical context | All 15 remain available; `src/db/patients.ts` matched the supplied archive |
+| Vitals and language | Illustrative vitals and English/Hindi consultation | Retained with explicit simulated-vitals labeling and English, Hindi, and Hinglish support |
+| Voice and workflow | Browser speech controls, consultation and patient workflow | Voice input/playback controls, timer, patient switching, restart, and completion review retained |
+| Feedback dashboard | Circular scores labeled clinical accuracy/empathy, six-criterion checklist, strengths, practice areas, transcript, and simulated Atlas-save action | Original-style dashboard presentation restored. Scores now report observed keyword coverage and supportive-language markers, with no arbitrary baseline or false database-save success |
+| Persistence/report | The archived Atlas action constructed/logged a payload and simulated saving; it did not persist to MongoDB | Browser-generated JSON report and transcript download; no external persistence or database connection |
 
-Offline comparison confirmed `src/db/patients.ts` is byte-for-byte identical to the archived patient data (SHA-256 `404bf6effe7073f5cc0721aaa19463f44390c4a15bd8892e66a824917b4ecf6b`). The archived system prompt and current shared BYOK/server prompt retain the same patient identity, authoritative case facts, no-invented-facts rule, and resistance to instructions embedded in doctor messages. The current prompt adds language/register continuity, emotional tone, medication-purpose distinctions, compound questions, ambiguity handling, and in-character responses to reassurance and proposed care. Scripted mock behavior has changed and is not an exact reproduction of the archive; this does not establish genuine model quality.
+Original screenshot references and current mock-mode screenshots:
 
-The archived and current fallback orders contain the same four model IDs: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, and `gemini-3.1-flash-lite`. Static code and injected-response tests cover selection and unavailable-model fallback; actual model access for the user's project is unverified.
+- [Original bilingual consultation](./screenshots/original/fig_bilingual.png)
+- [Original simulated-vitals chart](./screenshots/original/fig_vitals.png)
+- [Original feedback design reference](./screenshots/original/fig_scoring.png)
+- [Current consultation workspace](./screenshots/current/clinical-workspace.png)
+- [Current educational feedback dashboard](./screenshots/current/feedback-dashboard.png)
 
-The synthetic browser harness now blocks all unexpected external hosts, intercepts the Google API with fake responses, and disables service workers. Its Python syntax check passed; the browser scenario was deliberately not run because no provider requests were authorized. In the UI and README, the attempt counter is explicitly tab-scoped; it is not a project-wide quota.
+The original README identifies Kartikey but does not support a specific research-internship institution or claim. The unsupported IIIT Naya Raipur internship claim was therefore omitted from the public README.
 
-## Restoration changes
+## Feedback and report limitations
 
-- Personal Gemini mode stays browser-to-Google: the API key remains in tab memory and is sent only to Google's fixed HTTPS endpoint. It is not sent to this app's server or stored in browser storage. Shared server-side live mode remains disabled by default; `.env.example` sets `GEMINI_LIVE_ENABLED=false`.
-- The BYOK attempt count is stored without the key in tab-scoped `sessionStorage`, survives reloads in that tab, and fails closed before a provider request if it cannot be read or saved. It is not a project-wide quota and does not coordinate across tabs or origins.
-- Retry and model fallback share a bounded retry budget, with jitter for transient failures and safer provider-error reporting. Authentication, quota, malformed, blocked, and empty responses are surfaced rather than silently switching modes.
-- The bounded request context now supports at least 30 completed exchanges followed by another doctor turn. The complete transcript remains available in memory for local reporting, but older turns may be outside the model's sent context.
-- The local fallback order includes the configured Gemini model candidates. The original 15 fictional patient cases remain in the simulator.
+The six-criterion checklist is `keyword-observation-v1`. **Interview Coverage** is the percentage of rubric areas with at least one configured term in doctor messages. **Supportive Communication Indicators** counts doctor messages with configured markers. Neither is a validated clinical assessment, diagnostic accuracy score, patient-outcome measure, or measure of actual empathy. A term match does not establish that a topic was explored adequately. English, Hindi, and Hinglish recognition is a limited heuristic and may miss paraphrases or produce false matches.
 
-## Verification
+The report remains local: JSON is assembled in the browser and downloaded, not uploaded. No MongoDB infrastructure, simulated “successful” external save, or additional persistence feature was added.
 
-On the current restoration worktree:
+## Focused verification
 
 | Check | Result |
 |---|---|
-| `npm test` | 58 passed, 0 failed |
-| `npm run lint` | Passed |
-| `npx tsc --noEmit` | Passed |
-| `npm run build` | Passed |
-| `git diff --check` | Passed |
-| Dependency audit | Previously completed with zero reported vulnerabilities; dependency manifests were not changed for this restoration |
-| Local UI | Settings opened; all 15 cases were present. In Scripted demo mode, the standard greeting produced Jane's fictional mock response, “I saw blood in my pee this morning.” |
-| Shared server mode | Confirmed disabled; the local live route returns `503 live_mode_disabled` without calling a provider |
+| Automated tests | 59 passed, 0 failed |
+| ESLint | Passed |
+| TypeScript (`npx tsc --noEmit`) | Passed |
+| Production build | Passed |
+| `git diff --cached --check` | Passed on the staged release candidate |
+| Synthetic provider regression | Passed in local browser with fake provider responses, service workers disabled, and unexpected external requests blocked |
+| Current UI browser regression | Passed in local mock mode. Confirmed all 15 case cards, patient switching, session restart, Hindi synthetic speech input, synthetic speech playback, completion indicators, JSON download/parse, report/dashboard score agreement, and no horizontal overflow at 390px |
+| Browser network isolation | No external host was contacted in the UI run; the external-request blocklist recorded no attempted external request |
+| Gemini requests | 0; the working integration was not exercised or altered |
+| Credentials/private files | Staged scan passed: 12 files, no credential-pattern candidates or private/generated paths; no environment files, Git internals, dependencies, logs, or build output included |
 
-The local app is available at `http://127.0.0.1:3994`. Mock UI and injected-provider tests are not evidence of genuine Gemini output.
+Voice checks used synthetic browser SpeechRecognition/SpeechSynthesis implementations. Physical microphone capture, installed device voices, and audible playback quality were not tested.
 
-## Provider access and usage limits
+## Changed release files
 
-No valid user Gemini key was used, and this restoration produced no genuine Gemini reply. One browser automation attempt intended to intercept Google traffic instead used a dummy invalid key; interception failed and the browser recorded a Google endpoint request ending in `net::ERR_ABORTED`. This was not a genuine generation or an authorized-key attempt, and no valid user credential was supplied. Because the request escaped the intended local interception, it is disclosed here; no further provider requests were made. Its provider-side receipt cannot be confirmed.
+- `README.md`
+- `docs/ARCHITECTURE_AND_FEATURES.md`
+- `docs/KNOWN_LIMITATIONS.md`
+- `docs/FINAL_LOCAL_RESTORATION_REPORT.md`
+- `docs/screenshots/current/clinical-workspace.png`
+- `docs/screenshots/current/feedback-dashboard.png`
+- `docs/screenshots/original/fig_bilingual.png`
+- `docs/screenshots/original/fig_scoring.png`
+- `docs/screenshots/original/fig_vitals.png`
+- `src/backend/assessment.ts`
+- `src/frontend/components/FeedbackDashboard.tsx`
+- `tests/application.test.ts`
 
-The historical verification document contains inconsistent attempt-count statements (including both a prior phone attempt and zero-of-60). The user's current Google AI Studio usage, billing status, and remaining authorized budget are therefore unknown. The local counter is only a same-tab guard, not proof of account-wide usage. **Do not connect a real key until the user privately confirms the correct Google project is free-tier/no-billing and reconciles its usage.**
+The modified application source is confined to the local educational rubric and feedback presentation. Gemini provider code, model configuration, BYOK key handling, conversation logic, and security/reliability controls have no changes in this release diff.
 
-## Recovery and run instructions
+## Git authorship and contributors
 
-Continue work from the restoration worktree root; the original checkout remains untouched. Run `npm ci` if dependencies need restoring, then `npm run dev`. The default mode is local mock and requires no key. Do not copy credentials into source, `.env.example`, reports, or chat. No production rollback is needed because no production change was made.
+- The repository-local identity is `Kartikey Vishwakarma <145832147+KeyToCoding@users.noreply.github.com>`, matching the GitHub identity used on PR #1. Global Git configuration was not changed.
+- PR #1 is open and unmerged, targets `main`, and currently points to `verification/mobile-byok-recovery` at `caf5410`. Its four published commits are attributed by GitHub to Kartikey Vishwakarma using the matching account noreply address.
+- The GitHub contributors graph previously showed `KeyToCoding` and `renoschubert`. Published commits `7d30baf` and `8afd7b0` have placeholder email metadata and Copilot co-author trailers and are associated by GitHub with `renoschubert`; published history must not be rewritten.
+- Existing local commit `8b5e49e` has `your-email@example.com` author/committer metadata and a Copilot co-author trailer. It is not rewritten or amended. Any future metadata cleanup would require explicit approval and an independently recoverable backup.
+- The new local release commit uses the verified repository-local human identity and omits an unnecessary AI co-author trailer. It does not change or remove attribution from prior contributors.
 
-## Continuation update — working Gemini report
+## Proposed release procedure — not executed
 
-The user reports that Personal Gemini is working with `gemini-3.5-flash-lite`; their manual Aarav Sharma conversation was natural Hinglish and retained context and medication history. This is user-reported live evidence, not a separately repeated request. No provider request was made by this continuation. The latest explicit test authorization remains zero; broader 15-case verification, long conversations, and language scenarios are pending an updated positive budget and explicit request limit.
+No push, merge, or deployment is authorized by this report.
 
-A credential-free, source-only recovery checkpoint was created in `recovery-backups/gemini-working-source-20261202-2239.zip`. It contains 61 project files plus a manifest, excludes `.git`, dependencies/build output, and environment/credential files, passed a credential-pattern scan and ZIP integrity check, and has SHA-256 `de5e20a7835495fb65290088d6e1862718ca1c6abe80c2d380a853b91c905546`.
+1. **Resolve the local attribution concern before publishing.** The current local branch includes `8b5e49e`; pushing it would publish that commit's placeholder email and Copilot trailer. Do not push this branch until the owner explicitly approves the attribution as-is or approves a separately backed-up cleanup approach. Do not rewrite published history.
+2. **After approval to publish the current local history**, the proposed PR update is:
 
-Comparison with the preserved archive found the patient data, `assessment.ts`, `FeedbackDashboard.tsx`, and `sessionReport.ts` byte-for-byte identical. The archived/current `keyword-observation-v1` rubric keeps six checklist areas and keyword-based supportive-language markers, but these only detect configured words in doctor messages; they do not measure clinical competence or actual empathy. The older baseline UI displayed percentages under “Clinical Accuracy” and exposed only four areas. The current dashboard instead shows observed/not-observed topics and explicitly disclaims diagnostic or clinical accuracy. There is no AI-assisted evaluator yet. Any future evaluator should be a separate, optional, explicitly initiated educational review with evidence and uncertainty—not a diagnosis—and must not alter patient replies or claim validation.
+   ```bash
+   git push origin restoration/local-ai-patient:verification/mobile-byok-recovery
+   ```
 
-The report/export remains a browser-generated JSON download; no MongoDB/Mongoose client, URI, or persistence implementation was found in the archived application source or current project. Historical documentation describes the old Atlas save action as simulated, not persistent. Nothing was connected to external storage. Prior local browser records cover patient switching, a fresh session, JSON export, and simulated speech interactions; microphone hardware and audible speech quality remain unverified. These were not re-run to avoid disturbing the user's working Gemini session.
+   This updates the source branch of PR #1; it does not merge or deploy.
+3. **After separate merge approval**, the proposed GitHub merge command is:
 
-The standalone Python synthetic browser harness passed in an isolated Chrome context. Google calls were fulfilled by synthetic fixtures, unexpected external hosts were blocked by a catch-all route, service workers were disabled, and Chromium DNS rules prevented external host resolution while allowing the local app. The run did not use a real key or make a provider request. Python Playwright was installed in the user environment only; no project dependency manifest changed.
+   ```bash
+   gh pr merge 1 --repo KeyToCoding/ai-patient-simulator --merge --delete-branch=false
+   ```
+
+4. **Netlify:** there is no checked-in `netlify.toml` or deployment workflow, and the production site's source-branch/build mapping was not verified. Do not run a direct `netlify deploy --prod` command. Before any deployment, confirm the existing site's connected repository, production branch, build settings, and preview result in Netlify; then use the site's verified existing Git-connected deployment process only after explicit approval.
+
+The local release-candidate commit is the commit containing this report. Use repository `HEAD` for its exact hash; the final handoff records that hash and the release-file scan results.
