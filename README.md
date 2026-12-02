@@ -1,119 +1,209 @@
+<div align="center">
+
 # Clinical Simulation Suite
 
-A bilingual, browser-based educational patient-consultation simulator using fictional patient cases and illustrative simulation data. It is for education and demonstration only—not a medical device, diagnostic tool, or source of medical advice.
+**A bilingual AI patient simulator for practicing structured clinical interviews with fictional cases.**
 
-**Existing website:** [aipatient.netlify.app](https://aipatient.netlify.app)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Gemini](https://img.shields.io/badge/Google_Gemini-Personal_BYOK-4285F4?logo=google&logoColor=white)](https://ai.google.dev/)
+[![Netlify Status](https://api.netlify.com/api/v1/badges/40f57b1f-9a9a-46e1-9e8e-356aebde395a/deploy-status)](https://app.netlify.com/sites/aipatient/deploys)
 
-## Features
+[Live website](https://aipatient.netlify.app) · [Repository](https://github.com/KeyToCoding/ai-patient-simulator)
 
-- 15 fictional clinical scenarios with patient-specific histories, medications, allergies, differential information, and consultation context.
-- Responsive consultation workspace with a patient chart and clearly identified simulated vital signs.
-- English, Devanagari Hindi, and informal Hinglish patient conversations.
-- Browser-native voice input and patient voice playback, including English (India) and Hindi (India) language choices where supported.
-- Consultation timer, patient switching, session restart, completion review, and full transcript.
-- Local mock mode for practice without a Gemini key or external AI request.
-- Optional Personal Gemini mode using your own API key; connection is activated only after generated patient text is received.
-- Browser-generated JSON report download. Reports are not uploaded or saved to an external database.
+</div>
+
+> **Educational simulation only.** All cases and vital signs are fictional or illustrative. This application is not a medical device, clinical assessment, diagnostic tool, or source of medical advice.
+
+## Contents
+
+- [Project overview](#project-overview)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Architecture and conversation flow](#architecture-and-conversation-flow)
+- [Technology and repository layout](#technology-and-repository-layout)
+- [Run locally](#run-locally)
+- [Use Personal Gemini](#use-personal-gemini)
+- [Educational feedback and reports](#educational-feedback-and-reports)
+- [Privacy and security](#privacy-and-security)
+- [Known limitations](#known-limitations)
+- [Deployment](#deployment)
+- [Research context and author](#research-context-and-author)
+
+## Project overview
+
+Clinical Simulation Suite is a browser-based learning environment for practicing patient-centred history taking. Learners can work through 15 fictional cases, consult in English, Hindi, or informal Hinglish, and review a transcript with transparent educational indicators.
+
+The application offers a local scripted mode that requires no provider key, plus an optional Personal Gemini mode using a learner's own Google AI Studio key. Patient selection, simulated charts, the consultation timer, speech controls, completion review, and JSON report download are available in the local application.
 
 ## Screenshots
 
-### Current application
+The previews below were captured from the local application using fictional data and the **Scripted demo** mode. The settings preview contains an empty API-key field. No live Gemini dialogue or credentials are shown.
 
-The current screenshots use fictional cases and local mock responses; they contain no live Gemini conversation or patient data.
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./docs/screenshots/current/clinical-workspace.png" alt="Desktop workspace showing a fictional patient chart, illustrative vital signs, and a scripted consultation" width="100%" />
+      <p align="center"><strong>Clinical workspace</strong><br />Patient chart, simulated vitals, and consultation.</p>
+    </td>
+    <td width="50%">
+      <img src="./docs/screenshots/current/scripted-bilingual-consultation.png" alt="Fictional scripted consultation with English and Hindi doctor messages; patient replies are labeled mock" width="100%" />
+      <p align="center"><strong>Bilingual consultation</strong><br />Local scripted responses are visibly labeled; this is not a Gemini transcript.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="./docs/screenshots/current/personal-gemini-settings.png" alt="Personal Gemini settings with an empty masked API-key field and local demo mode selected" width="100%" />
+      <p align="center"><strong>Personal Gemini settings</strong><br />Masked key entry; connection testing is an explicit provider request.</p>
+    </td>
+    <td width="50%">
+      <img src="./docs/screenshots/current/feedback-dashboard.png" alt="Educational feedback dashboard showing interview coverage, supportive communication indicators, criteria, and transcript" width="100%" />
+      <p align="center"><strong>Educational feedback</strong><br />Heuristic observations, not validated clinical or empathy scores.</p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <p align="center">
+        <img src="./docs/screenshots/current/mobile-patient-chart.png" alt="Responsive mobile patient chart with clearly labeled illustrative vital signs" width="390" />
+      </p>
+      <p align="center"><strong>Mobile patient chart</strong></p>
+    </td>
+  </tr>
+</table>
 
-<p align="center">
-  <img src="./docs/screenshots/current/clinical-workspace.png" alt="Current responsive clinical workspace with patient chart and consultation" width="900" />
-</p>
+<details>
+  <summary>Original-project screenshot references</summary>
 
-<p align="center">
-  <img src="./docs/screenshots/current/feedback-dashboard.png" alt="Current educational review with interview coverage, supportive-language indicators, checklist, and transcript" width="900" />
-</p>
+  These screenshots are preserved from the supplied original project archive. The original feedback image uses keyword-derived percentages labelled “clinical accuracy” and “empathy,” and depicts a simulated Atlas-save action. Those labels were not validated measurements and that action did not persist data. The current application uses educational indicators and truthful local JSON export instead.
 
-### Original project references
+  <p align="center">
+    <img src="./docs/screenshots/original/fig_bilingual.png" alt="Original project bilingual consultation reference" width="800" />
+    <img src="./docs/screenshots/original/fig_vitals.png" alt="Original project simulated-vitals reference" width="800" />
+    <img src="./docs/screenshots/original/fig_scoring.png" alt="Original project feedback design reference, not a validated assessment" width="800" />
+  </p>
+</details>
 
-These are historical screenshots from the supplied original project archive. The old scoring view displays keyword-derived percentages under clinical-accuracy and empathy labels and a simulated Atlas-save action. Those labels were not validated measurements, and the save action did not persist data; the current application instead uses explicitly educational indicators and local report export.
+## Features
 
-<p align="center">
-  <img src="./docs/screenshots/original/fig_bilingual.png" alt="Historical original bilingual consultation workspace" width="800" />
-</p>
+- **15 fictional patient cases** with individual histories, medications, allergies, and consultation context.
+- **Clinical Simulation Suite dashboard** with patient charts, illustrative vital-sign visualization, patient switching, and a consultation timer.
+- **English, Hindi, and Hinglish** text conversations; browser speech recognition offers English (India) and Hindi (India) choices where supported.
+- **Browser speech playback** with a voice selector and language-aware voice preferences.
+- **Two conversation modes:** local scripted demo without Google requests, or Personal Gemini using the user's own API key.
+- **Explicit error handling:** Gemini errors are surfaced; a failed AI response is never silently replaced by a scripted reply.
+- **Completion review** with six history-taking criteria, educational observations, strengths, practice suggestions, and the transcript.
+- **Local JSON report download** containing the fictional case, consultation transcript, and educational observations.
+- **Responsive interface** for desktop and mobile layouts.
 
-<p align="center">
-  <img src="./docs/screenshots/original/fig_vitals.png" alt="Historical original simulated-vitals chart" width="800" />
-</p>
+## Architecture and conversation flow
 
-<p align="center">
-  <img src="./docs/screenshots/original/fig_scoring.png" alt="Historical original feedback screen, shown as a design reference only" width="800" />
-</p>
+The Personal Gemini key is used by the browser to call Google's fixed HTTPS API endpoint directly. Scripted demo requests use the same-origin Next.js route. An optional server-key Gemini path exists but is disabled unless explicitly enabled by server configuration.
 
-## Technology
+- [System architecture diagram](./docs/SYSTEM_ARCHITECTURE.md)
+- [AI conversation sequence diagram](./docs/AI_CONVERSATION_FLOW.md)
+- [Architecture and feature inventory](./docs/ARCHITECTURE_AND_FEATURES.md)
 
-- Next.js 16 App Router, React 19, and TypeScript
-- Tailwind CSS 4 and Lucide icons
-- Google Gen AI JavaScript SDK (`@google/genai`)
-- Browser SpeechRecognition and SpeechSynthesis APIs where available
+## Technology and repository layout
+
+**Stack:** Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, Lucide icons, the Google Gen AI JavaScript SDK, and browser SpeechRecognition/SpeechSynthesis APIs where available.
+
+```text
+src/
+  app/                      Next.js UI, layout, and same-origin chat route
+  backend/                  Prompts, mock/live services, validation, assessment, reports
+  db/patients.ts            Fictional patient case catalogue
+  frontend/                 BYOK browser client, UI components, and shared types
+tests/                      Automated unit and integration tests
+docs/
+  screenshots/current/      Current local UI previews
+  screenshots/original/     Preserved original-project references
+```
 
 ## Run locally
 
-Use Node.js 22 or later:
+Use Node.js 22 or later and npm:
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Local Mock mode is selected by default and requires no API key. To create a production build locally, run:
+Open [http://localhost:3000](http://localhost:3000). Scripted demo mode is selected by default and needs no API key or `.env.local` file.
+
+To run the checks or build locally:
 
 ```bash
+npm test
+npm run lint
+npx tsc --noEmit
 npm run build
-npm run start
 ```
 
-## Personal Gemini API key
+To serve a production build, run `npm run start` after `npm run build`.
 
-1. Open **Settings** in the application.
-2. Enter your own Gemini API key in the masked field.
-3. Select **Connect and test Gemini** and wait for a generated patient reply.
+## Use Personal Gemini
 
-The test uses a fictional case and consumes a provider request. Personal Gemini requests go directly from your browser to Google; the key is held in tab memory and is not sent to this application's server or saved in browser storage. The UI displays the active model after a successful generated reply. Provider errors remain visible; the application does not silently substitute mock responses for a failed Gemini conversation.
+Personal Gemini is optional. Before connecting, choose the intended Google AI Studio project and verify its current free-tier eligibility, remaining request budget, usage limits, and billing settings. The application cannot confirm or enforce project-wide quota.
 
-The non-secret request-attempt counter is stored in `sessionStorage` for the current tab. It is a local tab-scoped guard—not a Google-project quota, billing cap, or cross-tab limit. Check your Google AI Studio project, quota, and billing settings before connecting. Provider requests may be subject to Google's limits or charges.
+1. Open **Settings** and enter your key in the masked **Personal Gemini API key** field.
+2. Select **Connect and test Gemini**. This sends a fictional patient question to Google and may try another configured model if needed; it consumes provider request budget.
+3. Personal Gemini activates only after the provider returns non-empty generated patient text. The active model is displayed in the application.
 
-No `.env.local` file or server key is required for Personal Gemini. The optional shared server-side live mode is disabled by default and requires explicit server-side configuration; a personal key entered in Settings is never used as a server credential.
+The key is held in tab memory and sent directly from the browser to Google; it is not sent to the app server or saved in browser storage. No server key or `.env.local` file is needed for Personal Gemini. The currently configured model order is `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`. Retries and fallback are bounded; authentication, permission, and quota failures remain explicit.
 
-## Educational feedback and limitations
+The non-secret request-attempt counter is stored in `sessionStorage` and scoped to the current tab. Its local 60-attempt guard is **not** a Google-project quota, a billing cap, or a cross-tab limit. Retrying or falling back to another model may use additional attempts. Check Google AI Studio directly for project-wide usage.
 
-The completion dashboard provides:
+An optional shared server-side Gemini mode is disabled by default. It requires explicit server configuration and a server-side key; the browser-entered Personal Gemini key is never used as that credential.
 
-- **Interview Coverage:** the percentage of six rubric areas with at least one configured keyword match in doctor messages.
-- **Supportive Communication Indicators:** the fraction of doctor messages containing configured supportive-language markers.
-- A six-criterion history-taking checklist, observed strengths, practice prompts, and the consultation transcript.
+## Educational feedback and reports
 
-These are transparent keyword observations, not validated clinical scores. They do not assess whether questions were adequate, measure actual empathy, establish diagnostic accuracy, or predict patient outcomes. A matching word is not proof that a topic was meaningfully explored. English, Hindi, and Hinglish recognition uses a limited local phrase list and can miss paraphrases or produce false matches.
+Feedback is computed locally from **doctor messages**, not patient replies:
 
-The exported JSON report contains the fictional case details, transcript, session metadata, and educational rubric observations. It is generated in the browser and downloaded locally. There is no MongoDB/Atlas integration or server-side consultation persistence.
+- **Interview Coverage** is the percentage of six history-taking criteria with at least one configured keyword observation.
+- **Supportive Communication Indicators** counts doctor messages containing configured supportive-language markers.
+- A checklist, observed strengths, practice suggestions, transcript, and session details provide review context.
 
-Other limitations:
+These are educational keyword observations, not validated clinical accuracy, diagnostic correctness, empathy measurement, or patient-outcome measures. A matching term does not prove a topic was adequately explored. English, Hindi, and Hinglish phrase recognition is limited and can miss paraphrases or create false matches.
 
-- Gemini context is bounded to recent consultation messages and request-size limits; the complete transcript remains available for the local report.
-- Voice input and playback depend on browser support, microphone permission, installed voices, and device behavior.
-- Simulated vital signs are illustrative values, not clinical measurements.
-- The application has not been clinically validated and must not be used to guide real patient care.
+The JSON report is assembled in the browser and downloaded to the device. It is not uploaded or saved to MongoDB, Atlas, or another external database. There is no server-side consultation persistence.
 
-## Privacy and safe use
+## Privacy and security
 
-- Use only fictional training conversations. Do not enter real patient information or other sensitive data.
-- In Local Mock mode, the application does not contact Gemini.
-- In Personal Gemini mode, the selected fictional case and conversation are sent to Google for generation; they do not pass through this application's backend.
-- Conversation state is held in the current browser session and is not uploaded or persisted by the application. Browser preferences may be stored locally.
-- JSON reports are downloaded to the device and are not transmitted to a database.
+- Use fictional training information only; do not enter real patient or other sensitive data.
+- In **Scripted demo** mode, the application does not contact Gemini.
+- In **Personal Gemini** mode, the selected fictional case and recent conversation are sent from the browser to Google for generation. The app does not proxy that request.
+- The API key remains in browser memory for the active tab. Non-secret preferences and the tab-scoped attempt counter may be stored locally.
+- In-app conversation state is transient; reports are downloaded locally.
+- Google processes Personal Gemini requests under the user's Google project and applicable provider terms. Review those terms and settings before connecting.
 
-See [docs/ARCHITECTURE_AND_FEATURES.md](./docs/ARCHITECTURE_AND_FEATURES.md), [docs/KNOWN_LIMITATIONS.md](./docs/KNOWN_LIMITATIONS.md), and [docs/SECURITY_REVIEW.md](./docs/SECURITY_REVIEW.md) for additional implementation details.
+See [docs/KNOWN_LIMITATIONS.md](./docs/KNOWN_LIMITATIONS.md) and [docs/SECURITY_REVIEW.md](./docs/SECURITY_REVIEW.md) for additional details.
 
-## Author and maintainer
+## Known limitations
 
-**Kartikey Vishwakarma** is the original project author and maintainer.
+- The simulator and case content are educational and fictional; there has been no clinical validation.
+- The local rubric is heuristic and cannot assess question quality, diagnosis, or actual empathy.
+- Scripted responses are template/keyword based and may misunderstand negation, dialect, or code-switching.
+- Gemini context is limited to recent messages and request-size bounds; the full in-tab transcript is available for local export.
+- Speech features depend on browser support, microphone permissions, installed voices, and device behavior.
+- Simulated vital signs are illustrative values, not measurements.
+- The optional server live route has no distributed per-user quota or abuse controls; keep it disabled on public hosting.
 
-- GitHub: [KeyToCoding](https://github.com/KeyToCoding)
+See [the full limitations list](./docs/KNOWN_LIMITATIONS.md).
+
+## Deployment
+
+The existing production website is [aipatient.netlify.app](https://aipatient.netlify.app). The verified Netlify site is connected to this GitHub repository, uses Next.js, builds with `npm run build`, publishes `.next`, and deploys `main` as its production branch. Pull-request deploy previews are enabled; untrusted deploys require approval. The local release branch has not been pushed or deployed.
+
+After explicit release approval, update the source branch of PR #1, review its checks and Netlify preview, and merge only after separate approval. A merge to `main` triggers the existing Git-connected production workflow. Do not use a direct production deploy command. See [deployment readiness and release steps](./docs/DEPLOYMENT_READINESS.md).
+
+## Research context and author
+
+The project originated in **Kartikey Vishwakarma's AI and Healthcare research work at IIIT Naya Raipur**. This is project-history acknowledgement only; it does not imply institutional endorsement, clinical validation, or published research findings.
+
+**Original author and maintainer: Kartikey Vishwakarma**
+
+- GitHub: [@KeyToCoding](https://github.com/KeyToCoding)
 - LinkedIn: [Kartikey Vishwakarma](https://www.linkedin.com/in/kartikey28/)
 
-Development tools and AI assistance do not change project ownership or maintainer attribution.
+AI-assisted development tools do not change project ownership or author attribution.

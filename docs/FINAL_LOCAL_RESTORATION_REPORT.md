@@ -1,100 +1,77 @@
-# Final Local Restoration and Release Report
+# Local Restoration and Release Preparation Report
 
-## Release status
+## Current status
 
-The local release candidate is prepared on `restoration/local-ai-patient`. The working Gemini integration and selected model configuration were not modified in this release-preparation work. No genuine Gemini requests were made; the user's earlier successful Aarav Sharma conversation with `gemini-3.5-flash-lite` remains user-reported evidence, not a live test repeated here.
+The application functionality is accepted by the user. Personal Gemini conversations were manually verified by the user before this documentation phase. **No genuine Gemini requests were made for this work.**
 
-The application remains available at <http://127.0.0.1:3994>. The server-side Gemini mode remains disabled. Nothing was pushed, merged, deployed, or changed in production.
+- Local branch: `restoration/local-ai-patient`.
+- Local application: <http://127.0.0.1:3994>.
+- Personal Gemini integration, selected model configuration, prompts, and conversation behavior were not changed during this documentation work.
+- The source subtree was unchanged by the documentation edits; its pre-documentation Git tree object is `5163a25b53a1f9bba2862e376b7a483b5f24b614`.
+- No push, merge, production setting change, or deployment was performed.
 
-## Original archive comparison
+The existing verified checkpoints and the original ZIP remain preserved. The pre-attribution backup branch `backup/restoration-local-ai-patient-pre-attribution-20261202-2329` remains available at `2ff911f73bcd3e1562438d3d2226ddd25aceca3c`. The prior full source digest before and after the authorized unpublished-attribution correction was `eece744832f098f5bc2f7176c631fa9eafed3603`.
 
-The supplied `AI_Patient_Simulator (3).zip` was inspected from an isolated source-only extraction. The archive and the previously verified `gemini-working-source-20261202-2239.zip` checkpoint were preserved unchanged. No archived credentials or environment files were used.
+## Original and current experience
 
-| Area | Original project | Current local candidate |
+| Area | Original project reference | Current local application |
 |---|---|---|
-| Branding and workspace | Clinical Simulation Suite identity with patient chart and consultation workspace | Retains the original identity and split chart/chat experience, with clearer simulation disclosures |
-| Patient scenarios | 15 case records and patient-specific clinical context | All 15 remain available; `src/db/patients.ts` matched the supplied archive |
-| Vitals and language | Illustrative vitals and English/Hindi consultation | Retained with explicit simulated-vitals labeling and English, Hindi, and Hinglish support |
-| Voice and workflow | Browser speech controls, consultation and patient workflow | Voice input/playback controls, timer, patient switching, restart, and completion review retained |
-| Feedback dashboard | Circular scores labeled clinical accuracy/empathy, six-criterion checklist, strengths, practice areas, transcript, and simulated Atlas-save action | Original-style dashboard presentation restored. Scores now report observed keyword coverage and supportive-language markers, with no arbitrary baseline or false database-save success |
-| Persistence/report | The archived Atlas action constructed/logged a payload and simulated saving; it did not persist to MongoDB | Browser-generated JSON report and transcript download; no external persistence or database connection |
+| Branding and workspace | Clinical Simulation Suite with patient file and consultation layout | Original identity retained with responsive chart and chat panels |
+| Patient scenarios | 15 clinical simulation cases | All 15 fictional cases remain in the local catalogue |
+| Clinical chart | Patient history, medications, allergies, and simulated vital visualization | Patient-specific chart and illustrative vitals are retained and explicitly labeled as simulated |
+| Language and voice | Bilingual consultation and browser speech controls | English, Hindi, and Hinglish text; browser speech recognition/playback and voice selection where supported |
+| Consultation workflow | Session, patient, and feedback controls | Timer, patient switching, restart, completion review, transcript, and local report export |
+| Feedback | Keyword-derived percentages labelled clinical accuracy and empathy | Original-style dashboard presentation with Interview Coverage and Supportive Communication Indicators, transparently labeled as educational heuristics |
+| Persistence | Archived Atlas-save button assembled/logged a payload and delayed a success message; it did not persist to MongoDB | JSON report is downloaded locally; there is no database connection or external persistence |
 
-Original screenshot references and current mock-mode screenshots:
+Historical reference images are preserved at [bilingual consultation](./screenshots/original/fig_bilingual.png), [simulated vitals](./screenshots/original/fig_vitals.png), and [original feedback design](./screenshots/original/fig_scoring.png). Current previews include the [desktop workspace](./screenshots/current/clinical-workspace.png), [scripted bilingual consultation](./screenshots/current/scripted-bilingual-consultation.png), [empty-key Settings view](./screenshots/current/personal-gemini-settings.png), [educational feedback dashboard](./screenshots/current/feedback-dashboard.png), and [mobile patient chart](./screenshots/current/mobile-patient-chart.png).
 
-- [Original bilingual consultation](./screenshots/original/fig_bilingual.png)
-- [Original simulated-vitals chart](./screenshots/original/fig_vitals.png)
-- [Original feedback design reference](./screenshots/original/fig_scoring.png)
-- [Current consultation workspace](./screenshots/current/clinical-workspace.png)
-- [Current educational feedback dashboard](./screenshots/current/feedback-dashboard.png)
-
-The original README identifies Kartikey but does not support a specific research-internship institution or claim. The unsupported IIIT Naya Raipur internship claim was therefore omitted from the public README.
+The new screenshots were captured from the local application with browser requests restricted to `http://127.0.0.1:3994`. They contain fictional case information, an empty masked API-key field, and visibly labeled scripted responses. No external provider request was attempted or sent.
 
 ## Feedback and report limitations
 
-The six-criterion checklist is `keyword-observation-v1`. **Interview Coverage** is the percentage of rubric areas with at least one configured term in doctor messages. **Supportive Communication Indicators** counts doctor messages with configured markers. Neither is a validated clinical assessment, diagnostic accuracy score, patient-outcome measure, or measure of actual empathy. A term match does not establish that a topic was explored adequately. English, Hindi, and Hinglish recognition is a limited heuristic and may miss paraphrases or produce false matches.
+The completion dashboard uses `keyword-observation-v1` and assesses doctor messages only:
 
-The report remains local: JSON is assembled in the browser and downloaded, not uploaded. No MongoDB infrastructure, simulated “successful” external save, or additional persistence feature was added.
+- **Interview Coverage** is the percentage of six rubric criteria with at least one configured keyword match.
+- **Supportive Communication Indicators** counts doctor messages with configured supportive-language markers.
+- A checklist, observed strengths, practice prompts, transcript, and session details add review context.
 
-## Focused verification
+These are educational indicators, not validated clinical accuracy, diagnostic correctness, actual empathy measurement, or patient-outcome measures. Keyword matches can miss paraphrases or produce false matches. The JSON report is assembled and downloaded by the browser; it is not uploaded or saved to MongoDB/Atlas or another database.
 
-| Check | Result |
-|---|---|
-| Automated tests | 59 passed, 0 failed |
-| ESLint | Passed |
-| TypeScript (`npx tsc --noEmit`) | Passed |
-| Production build | Passed |
-| `git diff --cached --check` | Passed on the staged release candidate |
-| Synthetic provider regression | Passed in local browser with fake provider responses, service workers disabled, and unexpected external requests blocked |
-| Current UI browser regression | Passed in local mock mode. Confirmed all 15 case cards, patient switching, session restart, Hindi synthetic speech input, synthetic speech playback, completion indicators, JSON download/parse, report/dashboard score agreement, and no horizontal overflow at 390px |
-| Browser network isolation | No external host was contacted in the UI run; the external-request blocklist recorded no attempted external request |
-| Gemini requests | 0; the working integration was not exercised or altered |
-| Credentials/private files | Staged scan passed: 12 files, no credential-pattern candidates or private/generated paths; no environment files, Git internals, dependencies, logs, or build output included |
+## Focused documentation verification
 
-Voice checks used synthetic browser SpeechRecognition/SpeechSynthesis implementations. Physical microphone capture, installed device voices, and audible playback quality were not tested.
+- The new Settings screenshot has a blank password-type key input; no connection test was performed.
+- The scripted bilingual screenshot was generated in Local Mock mode and labels patient replies as mock.
+- Browser network routing allowed only the local application origin. The run recorded no blocked external requests.
+- The mobile chart screenshot shows the responsive patient chart and explicitly simulated vital values.
+- Existing application tests, lint, TypeScript, and production build had passed during earlier restoration verification. They were not repeated for this documentation-only change.
+- No Gemini generation was used to create the feedback or screenshots.
 
-## Changed release files
+The report and screenshot files are documentation assets; application source and dependency manifests were not changed.
 
-- `README.md`
-- `docs/ARCHITECTURE_AND_FEATURES.md`
-- `docs/KNOWN_LIMITATIONS.md`
-- `docs/FINAL_LOCAL_RESTORATION_REPORT.md`
-- `docs/screenshots/current/clinical-workspace.png`
-- `docs/screenshots/current/feedback-dashboard.png`
-- `docs/screenshots/original/fig_bilingual.png`
-- `docs/screenshots/original/fig_scoring.png`
-- `docs/screenshots/original/fig_vitals.png`
-- `src/backend/assessment.ts`
-- `src/frontend/components/FeedbackDashboard.tsx`
-- `tests/application.test.ts`
+## Git authorship and published attribution
 
-The modified application source is confined to the local educational rubric and feedback presentation. Gemini provider code, model configuration, BYOK key handling, conversation logic, and security/reliability controls have no changes in this release diff.
+- Repository-local Git identity was verified against the `KeyToCoding` GitHub account before the authorized local correction. Global Git configuration was not changed.
+- A recoverable backup branch was created before correcting the unpublished local history. The placeholder author/committer metadata in the unpublished `8b5e49e` line was corrected when rebasing the local work onto `origin/verification/mobile-byok-recovery` at `caf54102cfd06df979cd50a8e6f4dcb6925ae9a0`.
+- Current restoration commits are `bcbd9f2d0f9814d46240655ea7d8a5d7eed22b8e` and `b407b30025fa0a84123f5be0e5bbd594c2425653`, followed by this documentation-only commit. The first corrected local commit retained its pre-existing Copilot co-author trailer; the second has no AI co-author trailer. No new trailer is added by this documentation work.
+- GitHub currently associates published commits `7d30baf` and `8afd7b0` with `renoschubert`, although their raw author/committer email metadata uses a placeholder and each includes a Copilot co-author trailer. The available evidence does not establish whether this resulted from incorrect Git configuration or reflects a genuine contribution. Existing published attribution is preserved and must not be rewritten or force-pushed.
+- The public contributors view previously showed both `KeyToCoding` and `renoschubert`. Future attribution after an approved PR merge is expected to recognize the verified Kartikey author identity on the corrected local commits; GitHub's eventual contributor display and Copilot co-author recognition are not verified until those commits are published and merged.
+- Any published-attribution correction should first be discussed with the attributed contributor and, if a demonstrable GitHub account-mapping error remains, handled without rewriting published commit history. Do not remove legitimate contributor credit.
 
-## Git authorship and contributors
+## Project history and ownership
 
-- The repository-local identity is `Kartikey Vishwakarma <145832147+KeyToCoding@users.noreply.github.com>`, matching the GitHub identity used on PR #1. Global Git configuration was not changed.
-- PR #1 is open and unmerged, targets `main`, and currently points to `verification/mobile-byok-recovery` at `caf5410`. Its four published commits are attributed by GitHub to Kartikey Vishwakarma using the matching account noreply address.
-- The GitHub contributors graph previously showed `KeyToCoding` and `renoschubert`. Published commits `7d30baf` and `8afd7b0` have placeholder email metadata and Copilot co-author trailers and are associated by GitHub with `renoschubert`; published history must not be rewritten.
-- Existing local commit `8b5e49e` has `your-email@example.com` author/committer metadata and a Copilot co-author trailer. It is not rewritten or amended. Any future metadata cleanup would require explicit approval and an independently recoverable backup.
-- The new local release commit uses the verified repository-local human identity and omits an unnecessary AI co-author trailer. It does not change or remove attribution from prior contributors.
+The project originated in Kartikey Vishwakarma's AI and Healthcare research work at IIIT Naya Raipur. This is an author-provided project-history acknowledgement, not institutional endorsement, clinical validation, or a claim of published findings.
 
-## Proposed release procedure — not executed
+**Original author and maintainer: Kartikey Vishwakarma.** AI-assisted development does not change project ownership or maintainer attribution.
 
-No push, merge, or deployment is authorized by this report.
+## Netlify mapping and proposed release
 
-1. **Resolve the local attribution concern before publishing.** The current local branch includes `8b5e49e`; pushing it would publish that commit's placeholder email and Copilot trailer. Do not push this branch until the owner explicitly approves the attribution as-is or approves a separately backed-up cleanup approach. Do not rewrite published history.
-2. **After approval to publish the current local history**, the proposed PR update is:
+The existing [production site](https://aipatient.netlify.app) is connected to `KeyToCoding/ai-patient-simulator`. The current dashboard snapshot reports Next.js, base `/`, build command `npm run build`, publish directory `.next`, functions directory `netlify/functions`, and production branch `main`. PR deploy previews are enabled and untrusted previews require approval. No setting was changed; the local branch has not been deployed.
 
-   ```bash
-   git push origin restoration/local-ai-patient:verification/mobile-byok-recovery
-   ```
+The public GitHub repository currently has no About description, website, or topics. Suggested metadata, not applied:
 
-   This updates the source branch of PR #1; it does not merge or deploy.
-3. **After separate merge approval**, the proposed GitHub merge command is:
+- **Description:** Bilingual AI clinical-patient simulator for practicing structured history taking with fictional cases, Gemini BYOK, browser speech, and transparent educational feedback.
+- **Website:** `https://aipatient.netlify.app`
+- **Topics:** `clinical-simulation`, `medical-education`, `ai-patient-simulator`, `bilingual`, `hinglish`, `gemini-api`, `nextjs`, `typescript`, `web-speech-api`.
 
-   ```bash
-   gh pr merge 1 --repo KeyToCoding/ai-patient-simulator --merge --delete-branch=false
-   ```
-
-4. **Netlify:** there is no checked-in `netlify.toml` or deployment workflow, and the production site's source-branch/build mapping was not verified. Do not run a direct `netlify deploy --prod` command. Before any deployment, confirm the existing site's connected repository, production branch, build settings, and preview result in Netlify; then use the site's verified existing Git-connected deployment process only after explicit approval.
-
-The local release-candidate commit is the commit containing this report. Use repository `HEAD` for its exact hash; the final handoff records that hash and the release-file scan results.
+After explicit approval, update PR #1 from the local branch, review GitHub checks and the Netlify deploy preview, and merge only after separate approval. The existing Git-connected workflow on `main` should then produce the production deployment. See [deployment readiness](./DEPLOYMENT_READINESS.md) for the exact proposed commands. No push, merge, or deployment has been run.

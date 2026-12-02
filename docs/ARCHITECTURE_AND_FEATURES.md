@@ -1,28 +1,41 @@
 # Architecture and Implemented Features
 
-## Request flow
+This page describes the current local application. The diagrams separate the browser-to-Google Personal Gemini path from the same-origin scripted-demo route and the optional server-key path.
 
-1. `src/app/page.tsx` owns the current case, conversation, mode, timer, and client-side request state. It submits only the selected case ID, explicit mode, and message transcript.
-2. `GET /api/chat` returns only whether the server has explicitly enabled live mode. `POST /api/chat` reads a bounded JSON request, validates it, and resolves the selected ID against `src/db/patients.ts`. Client-supplied case attributes are ignored.
-3. Mock mode calls `src/backend/mockService.ts` locally and never reads the server Gemini key.
-4. Live requests are rejected before key lookup unless `GEMINI_LIVE_ENABLED` is exactly `true`. When explicitly enabled, `src/backend/chatService.ts` uses the server-only `GEMINI_API_KEY` and `@google/genai` SDK. Model fallback is limited to unavailable-model errors; credentials, quota, timeout, and other failures are surfaced safely.
-5. The client only appends a patient reply after the endpoint returns a valid response whose mock/live marker matches the selected mode. Duplicate in-flight sends are blocked; patient/mode changes abort the local request and invalidate stale responses.
+## Runtime data paths
+
+1. `src/app/page.tsx` owns the active fictional patient, in-tab transcript, explicit mode, timer, and cancellation state.
+2. **Personal Gemini (BYOK)** uses `src/frontend/byok.ts` to call Google's fixed HTTPS Gemini endpoint directly from the browser. The key is held by the browser-side `PersonalGeminiSession`; it is not sent to the Next.js route or stored in browser storage.
+3. **Scripted demo** submits the explicit `mock` mode to the same-origin `POST /api/chat` route. The route validates the request and uses the local patient catalogue and `src/backend/mockService.ts`. It does not read a Gemini key or contact Google.
+4. An optional **server-key Gemini** path is available only when `GEMINI_LIVE_ENABLED` is exactly `true` and a server-side `GEMINI_API_KEY` is configured. It is disabled by default and is distinct from Personal Gemini.
+5. The client appends a patient response only when it is valid and its `isMock` marker matches the selected mode. A provider failure is shown to the user; it does not silently change a Gemini consultation into a scripted one.
+6. `recentConversation` bounds the transcript sent for generation. The completion review computes its heuristic assessment locally from doctor messages; JSON report data is assembled and downloaded by the browser.
+
+See the [system architecture](./SYSTEM_ARCHITECTURE.md) and [conversation sequence](./AI_CONVERSATION_FLOW.md).
 
 ## Feature inventory
 
 | Feature | Implementation |
 |---|---|
-| Fictional case library | 15 local case records; no database case loading. |
-| Simulated vitals | Illustrative UI values; not measured patient data. |
-| Mock consultation | Local keyword/template responses with English, Hindi, and Hinglish detection. No model request. |
-| Gemini Live mode | Disabled unless the server explicitly sets `GEMINI_LIVE_ENABLED=true`; then uses a server key and model fallbacks only when the selected model is unavailable. No live call is made by the test suite. |
-| Speech input/output | Browser-native recognition and synthesis, where supported; text input remains usable. |
-| Educational feedback | Interview Coverage is the share of six rubric areas with a configured keyword match; supportive-language indicators count matching doctor messages. English, Hindi, and Hinglish terms are heuristic observations, not validated clinical or empathy scores. |
-| Session export | JSON report created in the browser and downloaded locally with a timestamped filename; there is no session database or persistence API. |
-| Client settings | Mock/live choice, selected case, speech preference, and voice selection. Browser settings may use `localStorage`; no API key is stored there by the current UI. |
+| Fictional case library | 15 local case records with patient-specific history, medications, allergies, and context. |
+| Patient chart | Responsive chart, educational context, differential information, and illustrative vital displays. |
+| Scripted demo | Local template/keyword responses. It works without a Gemini key and sends no provider request. |
+| Personal Gemini | Browser-to-Google requests using the user's key in tab memory; successful non-empty generation is required to activate the mode. |
+| Model fallback | Configured order: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`. Eligible transient failures use a bounded shared retry budget; unavailable-model responses can advance to another model. Authentication, permission, and quota failures remain explicit. |
+| Attempt guard | Up to 60 provider attempts per tab, counted in `sessionStorage`. This is a local tab-scoped guard, not a Google project quota, billing cap, or cross-tab limit. |
+| Optional server Gemini | Separate server-key integration, disabled by default through `GEMINI_LIVE_ENABLED`; never uses the browser-entered BYOK key. |
+| Speech input/output | Browser speech recognition and synthesis where available; English (India) and Hindi (India) input selections and language-aware voice preferences. |
+| Consultation workflow | Timer, patient switching, restart, cancellation, retry of a saved doctor message, and completion review. |
+| Educational feedback | `keyword-observation-v1`: six-criterion Interview Coverage plus Supportive Communication Indicators from doctor messages. It is not a validated clinical or empathy measure. |
+| Report export | Browser-generated JSON with case, transcript, session details, and educational observations; download only, no database or server-side persistence. |
 
-## Boundaries and privacy
+## Data and privacy boundaries
 
-No transcript logger, authentication system, database, or durable session history is implemented. In mock mode the browser sends the transcript only to the same-origin application API, which computes a local template response. If the server explicitly enables live mode, the server sends the transcript and case facts to Gemini. The downloaded report contains session transcript and should be treated as sensitive if users place real information in it; the application is intended for fictional data only.
+- The local case catalogue and simulated chart data are fictional. Vital-sign values are illustrative, not measurements.
+- In Personal Gemini mode, the selected case context and bounded recent transcript go from the browser directly to Google. The API key is sent to Google's fixed endpoint and is not proxied through this application.
+- In Scripted demo mode, the transcript goes only to the same-origin application route for a local scripted response.
+- In the optional server Gemini mode, the application server sends validated case and conversation data to Google using its own configured key. Do not enable this on an untrusted public host without authentication and distributed quota controls.
+- The application has no MongoDB/Atlas integration, session database, durable transcript storage, or upload endpoint for downloaded reports.
+- Browser preferences may be stored locally. The Personal Gemini key is not stored in `localStorage` or `sessionStorage`.
 
-The API validates request size and shape, but it does not provide authentication, durable authorization, or distributed abuse control. See [SECURITY_REVIEW.md](./SECURITY_REVIEW.md).
+Provider error messages are mapped to user-oriented text and a restricted set of safe status codes; raw provider response bodies and credentials are not displayed. Cancellation and timeouts bound local waiting but cannot guarantee that upstream provider work stops.
