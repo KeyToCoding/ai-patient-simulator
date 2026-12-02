@@ -7,6 +7,7 @@ A bilingual, browser-based educational consultation simulator developed as part 
 - 15 locally defined fictional patient cases with complaint and case-history details.
 - A responsive patient-chart and consultation workspace with simulated vitals clearly identified as illustrative.
 - Local mock responses that run without an API key or external AI request.
+- Personal Gemini BYOK from Settings; the browser sends the key directly to Google and activates the mode only after receiving generated patient text.
 - Gemini Live mode is disabled by default and requires an explicit server-side opt-in as well as a server-configured API key.
 - English, Devanagari Hindi, and Hinglish response handling, plus browser-native speech recognition and speech synthesis where supported.
 - A six-area keyword-observation checklist and supportive-language markers. These are heuristic educational feedback, not validated clinical scores.
@@ -28,7 +29,7 @@ npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Local Mock mode is selected by default and requires no API key. Select a fictional case, use the consultation chat, and complete the session to view educational feedback or download its JSON report.
+Open [http://localhost:3000](http://localhost:3000). Local Mock mode is selected by default and requires no API key. To use your own Gemini project, open **Settings**, enter your key, and select **Connect and test Gemini**. The personal key is never sent to this application's server or saved in browser storage. No server API key or `.env.local` file is needed for BYOK. [.env.example](./.env.example) keeps the shared server-side pilot disabled.
 
 ### Optional Gemini Live mode
 
@@ -42,7 +43,7 @@ When enabled, live mode sends consultation text and selected fictional case fact
 
 ### Personal Gemini key (BYOK)
 
-On mobile or desktop, open Settings, enter your own key in the masked personal-key field and select **Connect and test Gemini**. Google receives one fictional opening question for the selected case. Settings displays its generated reply and activates Personal Gemini only after a successful response. The key never passes through the site's API or browser storage. Reload the tab, remove the connected key, or apply demo mode to clear it. Other tabs start in demo mode. Google receives the fictional case and conversation for inference. Your own Google project controls billing and quotas. Anyone who can inspect your running browser or install a privileged extension can access tab memory, so use only a trusted device.
+On mobile or desktop, open Settings, enter your own key in the masked personal-key field and select **Connect and test Gemini**. Google receives one fictional opening question for the selected case. Settings displays its generated reply and activates Personal Gemini only after a successful response. The key never passes through the site's API or browser storage. A non-secret attempt count is kept in `sessionStorage` for this tab across reloads; it does not track usage across tabs, origins, or your Google project. Reload the tab, remove the connected key, or apply demo mode to clear the key. Other tabs start in demo mode. Google receives the fictional case and conversation for inference. Your own Google project controls billing and quotas. Check your Google AI Studio project tier and usage before connecting; this app cannot verify free-tier eligibility or enforce a project-wide billing cap. Anyone who can inspect your running browser or install a privileged extension can access tab memory, so use only a trusted device.
 
 ## Validation commands
 
@@ -55,6 +56,14 @@ npm audit
 ```
 
 See [docs/TEST_RESULTS.md](./docs/TEST_RESULTS.md) for the latest recorded results and [docs/ARCHITECTURE_AND_FEATURES.md](./docs/ARCHITECTURE_AND_FEATURES.md) for the request/data flow.
+
+## Known limitations
+
+- Gemini receives at most the 79 most recent consultation messages, further bounded by the request-size limit. The complete transcript remains in the current tab for the local report, but older turns may not be included in Gemini's context.
+- The six-area checklist and supportive-language markers are keyword heuristics. They do not judge whether a question was clinically adequate, measure empathy, or establish diagnostic accuracy; they are not clinically validated.
+- Speech recognition and playback depend on browser support, microphone permission, and installed system voices. Hardware input and audible output may vary by device.
+- The personal-key attempt counter is scoped to one tab and is not a Google-project quota or billing limit. Check AI Studio usage and billing before connecting.
+- Reports are downloaded locally. There is no MongoDB or other server-side session persistence.
 
 ## Screenshots
 

@@ -1,5 +1,7 @@
 """Run with Python Playwright against a local production build on port 3994."""
 import os
+from urllib.parse import urlsplit
+
 from playwright.sync_api import sync_playwright
 
 ORIGIN = "http://127.0.0.1:3994"
@@ -8,12 +10,24 @@ MODEL = "gemini-3.8-flash"
 
 
 def verify(browser, device):
-    context = browser.new_context(**device, permissions=["clipboard-read", "clipboard-write"])
+    context = browser.new_context(
+        **device,
+        permissions=["clipboard-read", "clipboard-write"],
+        service_workers="block",
+    )
     page = context.new_page()
     scenario = "valid"
     site_leaks = []
     calls = []
     held = []
+    blocked_external_hosts = []
+
+    def block_unexpected_external(route):
+        if route.request.url.startswith(ORIGIN + "/"):
+            route.continue_()
+        else:
+            blocked_external_hosts.append(urlsplit(route.request.url).netloc)
+            route.abort()
 
     def intercept(route):
         calls.append(route.request.method)
@@ -35,6 +49,7 @@ def verify(browser, device):
         if request.url.startswith(ORIGIN) and KEY in str((request.url, request.headers, request.post_data)):
             site_leaks.append(request.method)
 
+    context.route("**/*", block_unexpected_external)
     context.route("https://generativelanguage.googleapis.com/**", intercept)
     page.on("request", inspect)
     page.goto(ORIGIN)
@@ -71,7 +86,7 @@ def verify(browser, device):
     button("Hide key").click()
     scenario = "invalid"
     button("Connect and test Gemini").click()
-    page.get_by_text("Google rejected", exact=False).wait_for()
+    page.get_by_text("Google denied", exact=False).wait_for()
     button("Close simulator settings").click()
     site_posts = []
     page.on("request", lambda r: site_posts.append(r.method) if r.url.endswith("/api/chat") and r.method == "POST" else None)
@@ -82,7 +97,7 @@ def verify(browser, device):
     settings.click()
     field.fill(KEY)
     scenario = "valid"
-    button("Connect personal key").click()
+    button("Connect and test Gemini").click()
     page.get_by_text("Connected · " + MODEL).wait_for()
     page.get_by_text("Generated test reply: Synthetic reply.").wait_for()
     assert calls == ["POST", "POST"]
@@ -121,6 +136,9 @@ def verify(browser, device):
     assert field.input_value() == ""
     assert KEY not in page.evaluate("JSON.stringify([localStorage, sessionStorage])")
     assert not site_leaks
+    assert not blocked_external_hosts, (
+        "Unexpected external requests were blocked: " + ", ".join(blocked_external_hosts)
+    )
     page.set_viewport_size({"width": 1440, "height": 900})
     assert field.is_visible()
     for route in held:
@@ -130,6 +148,9 @@ def verify(browser, device):
 
 if __name__ == "__main__":
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        browser = playwright.chromium.launch(
+            executable_path=os.getenv("CHROMIUM_PATH"),
+            args=["--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1"],
+        )
         verify(browser, playwright.devices["Pixel 7"])
         browser.close()

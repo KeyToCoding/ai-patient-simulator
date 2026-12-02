@@ -8,7 +8,7 @@ import type { ChatMessage } from "../src/backend/chatService";
 
 const generated = () => Response.json({candidates:[{content:{parts:[{text:"Hello doctor."}]}}]});
 const question: ChatMessage[] = [{sender:"doctor", text:"Kb se ho rha h?"}];
-for (const status of [401, 403, 429, 500]) {
+for (const status of [401, 403, 429]) {
   it("preserves the turn after HTTP " + status + " without automatic retries", async t => {
     const session = new PersonalGeminiSession();
     let requests = 0;
@@ -27,6 +27,121 @@ it("recovers from a transient gateway error and reports an empty reply", async t
   await assert.rejects(session.reply(PATIENTS[0],question,signal), /no patient reply/);
   assert.equal(session.attemptCount,3);
 });
+it("retries an overloaded model with jitter, then uses the configured fallback", async t => {
+  const session = new PersonalGeminiSession();
+  const signal = new AbortController().signal;
+  const requests: string[] = [];
+  t.mock.method(Math, "random", () => 0.5);
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    requests.push(input);
+    return requests.length <= 3 ? new Response(null,{status:503}) : generated();
+  });
+
+  const reply = await session.connect("synthetic",signal,PATIENTS[0]);
+
+  assert.equal(reply.isMock,false);
+  assert.equal(session.attemptCount,4);
+  assert.notEqual(new URL(requests[0]).pathname,new URL(requests[3]).pathname);
+  assert.equal(session.connected,true);
+});
+it("stops after the bounded retry budget and reports the provider outage", async t => {
+  const session = new PersonalGeminiSession();
+  let requests = 0;
+  t.mock.method(Math,"random",() => 0);
+  t.mock.method(globalThis,"fetch",async () => {
+    requests++;
+    return new Response(null,{status:503});
+  });
+
+  await assert.rejects(
+    session.connect("synthetic",new AbortController().signal,PATIENTS[0]),
+    /temporarily unavailable or overloaded/,
+  );
+  assert.equal(requests,6);
+  assert.equal(session.attemptCount,6);
+  assert.equal(session.connected,false);
+});
+it("retries HTTP 500 failures only within the shared fallback budget", async t => {
+  const session = new PersonalGeminiSession();
+  const signal = new AbortController().signal;
+  let requests = 0;
+  t.mock.method(Math,"random",() => 0);
+  t.mock.method(globalThis,"fetch",async () => {
+    requests++;
+    return requests === 1 ? generated() : new Response(null,{status:500});
+  });
+  await session.connect("synthetic",signal,PATIENTS[0]);
+
+  await assert.rejects(
+    session.reply(PATIENTS[0],question,signal),
+    /temporarily unavailable or overloaded/,
+  );
+  assert.equal(requests,7);
+  assert.equal(session.attemptCount,7);
+});
+it("distinguishes safe provider error categories without exposing provider messages", async t => {
+  const cases = [
+    {status:401, body:{error:{status:"UNAUTHENTICATED",message:"private details"}}, expected:/rejected the API key/, requests:1},
+    {status:403, body:{error:{status:"PERMISSION_DENIED",message:"private details"}}, expected:/denied this project's access/, requests:1},
+    {status:403, body:{error:{status:"PERMISSION_DENIED",details:[{reason:"API_KEY_HTTP_REFERRER_BLOCKED"}]}}, expected:/website\/referrer restrictions/, requests:1},
+    {status:400, body:{error:{status:"INVALID_ARGUMENT",message:"private details"}}, expected:/request format/, requests:1},
+    {status:429, body:{error:{status:"QUOTA_EXCEEDED",message:"private details"}}, expected:/quota or rate limit/, requests:1},
+    {status:429, body:{error:{status:"RATE_LIMIT_EXCEEDED",message:"private details"}}, expected:/rate-limiting/, requests:2},
+  ];
+  let selected = cases[0];
+  let requests = 0;
+  t.mock.method(Math, "random", () => 0.5);
+  t.mock.method(globalThis, "fetch", async () => {
+    requests++;
+    return Response.json(selected.body,{status:selected.status});
+  });
+
+  for (const testCase of cases) {
+    selected = testCase;
+    requests = 0;
+    const session = new PersonalGeminiSession();
+    await assert.rejects(
+      session.connect("synthetic",new AbortController().signal,PATIENTS[0]),
+      error => {
+        assert.match(String(error),testCase.expected);
+        assert.doesNotMatch(String(error),/private details/);
+        return true;
+      },
+    );
+    assert.equal(requests,testCase.requests);
+  }
+});
+it("reports a network failure without silently switching modes or retrying", async t => {
+  let requests = 0;
+  t.mock.method(globalThis,"fetch",async () => {
+    requests++;
+    throw new TypeError("private transport detail");
+  });
+  const session = new PersonalGeminiSession();
+
+  await assert.rejects(
+    session.connect("synthetic",new AbortController().signal,PATIENTS[0]),
+    error => {
+      assert.match(String(error),/Google could not be reached/);
+      assert.doesNotMatch(String(error),/private transport detail/);
+      return true;
+    },
+  );
+  assert.equal(requests,1);
+  assert.equal(session.connected,false);
+});
+it("reports blocked generation feedback as a safety block", async t => {
+  const session = new PersonalGeminiSession();
+  t.mock.method(globalThis,"fetch",async () => Response.json({
+    candidates:[],
+    promptFeedback:{blockReason:"SAFETY"},
+  }));
+  await assert.rejects(
+    session.connect("synthetic",new AbortController().signal,PATIENTS[0]),
+    /Google blocked this reply/,
+  );
+  assert.equal(session.connected,false);
+});
 it("keeps full reports while bounding 30-turn English and Hindi consultations for every patient", () => {
   for (const patient of PATIENTS) {
     const transcript: ChatMessage[] = [];
@@ -40,6 +155,24 @@ it("keeps full reports while bounding 30-turn English and Hindi consultations fo
     }
     assert.equal(transcript.length,60);
   }
+});
+it("keeps a 31st doctor turn valid after 30 completed exchanges", () => {
+  const patient = PATIENTS[0];
+  const transcript: ChatMessage[] = [];
+  for (let turn = 0; turn < 30; turn++) {
+    transcript.push({sender:"doctor",text:`Question ${turn + 1}?`});
+    transcript.push({sender:"patient",text:`Answer ${turn + 1}.`});
+  }
+  const context = recentConversation([
+    ...transcript,
+    {sender:"doctor",text:"One more follow-up?"},
+  ]);
+
+  assert.equal(context.length,61);
+  assert.equal(transcript.length,60);
+  assert.equal(context[0].text,"Question 1?");
+  assert.equal(context.at(-1)?.text,"One more follow-up?");
+  validateChatRequest({mode:"live",patientId:patient.id,messages:context},PATIENTS);
 });
 it("bounds a stalled connection and accepts a replacement key after timeout", async t => {
   const session = new PersonalGeminiSession(), signal = new AbortController().signal;

@@ -4,7 +4,7 @@ import type { ChatMessage } from "../backend/chatService";
 export function recentConversation(messages: ChatMessage[]) {
   const recent: ChatMessage[] = [];
   let bytes = 0;
-  for (const { sender, text } of messages.slice(-39).reverse()) {
+  for (const { sender, text } of messages.slice(-79).reverse()) {
     const size = new TextEncoder().encode(JSON.stringify({ sender, text })).length;
     if (bytes + size > 30_000 && recent.length) break;
     recent.unshift({ sender, text });

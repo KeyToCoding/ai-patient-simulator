@@ -40,7 +40,70 @@ it("stops requests on quota exhaustion and suppresses provider error content",as
   const session=new PersonalGeminiSession(),signal=new AbortController().signal;
   await session.connect("test-budget-only",signal,PATIENTS[0]);
   const send=()=>session.reply(PATIENTS[0],[{sender:"doctor",text:"Hello"}],signal);
-  await assert.rejects(send,/quota limit/);
+  await assert.rejects(send,/quota or rate limit/);
   await assert.rejects(send,/usage limit/);
   assert.equal(n,2);
+});
+
+it("preserves only the attempt count across same-tab reloads and enforces its cap", async t => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  };
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {sessionStorage: storage},
+  });
+  t.after(() => {
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    requests++;
+    return Response.json({candidates: [{content: {parts: [{text: "Test reply"}]}}]});
+  });
+
+  const first = new PersonalGeminiSession();
+  await first.connect("fake-personal-test-only", new AbortController().signal, PATIENTS[0]);
+  assert.equal(first.attemptCount, 1);
+  assert.deepEqual([...values.entries()], [["ai-patient-simulator.gemini-attempts", "1"]]);
+
+  const restored = new PersonalGeminiSession();
+  assert.equal(restored.attemptCount, 1);
+  values.set("ai-patient-simulator.gemini-attempts", "60");
+  const capped = new PersonalGeminiSession();
+  assert.equal(capped.attemptCount, 60);
+  await assert.rejects(
+    capped.connect("fake-personal-test-only", new AbortController().signal, PATIENTS[0]),
+    /used its 60 Gemini attempts/,
+  );
+  assert.equal(requests, 1);
+});
+
+it("does not send a provider request when tab-scoped attempt tracking is unavailable", async t => {
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {sessionStorage: {getItem: () => { throw new Error("storage blocked"); }}},
+  });
+  t.after(() => {
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    requests++;
+    return Response.json({candidates: [{content: {parts: [{text: "Test reply"}]}}]});
+  });
+  const session = new PersonalGeminiSession();
+  await assert.rejects(
+    session.connect("fake-personal-test-only", new AbortController().signal, PATIENTS[0]),
+    /Enable session storage before connecting/,
+  );
+  assert.equal(requests, 0);
 });
