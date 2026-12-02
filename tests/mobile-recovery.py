@@ -50,6 +50,22 @@ def verify(browser, device):
     field.focus()
     page.keyboard.press("Control+v")
     assert field.input_value() == KEY
+    field.fill("")
+    button("Paste from Clipboard").click()
+    page.get_by_text("Key pasted.", exact=False).wait_for()
+    assert field.input_value() == KEY and field.get_attribute("type") == "password"
+    context.grant_permissions(["clipboard-write"], origin=ORIGIN)
+    # Explicitly deny reads through Chromium permissions; ordinary input stays available.
+    devtools = context.new_cdp_session(page)
+    devtools.send("Browser.setPermission", {"permission": {"name": "clipboard-read"},
+                  "setting": "denied", "origin": ORIGIN,
+                  "browserContextId": devtools.send("Target.getTargetInfo")["targetInfo"]["browserContextId"]})
+    field.fill("")
+    button("Paste from Clipboard").click()
+    page.get_by_text("Clipboard access is unavailable.", exact=False).wait_for()
+    assert field.evaluate("(el) => document.activeElement === el")
+    field.press_sequentially(KEY)
+    assert field.input_value() == KEY and not calls
     button("Show key").click()
     assert field.get_attribute("type") == "text"
     button("Hide key").click()
