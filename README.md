@@ -42,7 +42,7 @@ When enabled, live mode sends consultation text and selected fictional case fact
 
 ### Personal Gemini key (BYOK)
 
-On mobile or desktop, open Settings, enter your own key in the masked personal-key field and select **Check key and use Gemini**. This checks Google's model-list endpoint. A successful chat additionally verifies generation access. The key never passes through the site's API or browser storage. Reload the tab, remove the connected key, or apply demo mode to clear it. Other tabs start in demo mode. Google receives the fictional case and conversation for inference. Your own Google project controls billing and quotas. Anyone who can inspect your running browser or install a privileged extension can access tab memory, so use only a trusted device.
+On mobile or desktop, open Settings, enter your own key in the masked personal-key field and select **Connect and test Gemini**. Google receives one fictional opening question for the selected case. Settings displays its generated reply and activates Personal Gemini only after a successful response. The key never passes through the site's API or browser storage. Reload the tab, remove the connected key, or apply demo mode to clear it. Other tabs start in demo mode. Google receives the fictional case and conversation for inference. Your own Google project controls billing and quotas. Anyone who can inspect your running browser or install a privileged extension can access tab memory, so use only a trusted device.
 
 ## Validation commands
 

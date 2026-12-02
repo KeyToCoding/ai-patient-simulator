@@ -2,6 +2,14 @@
 
 **Historical release decision, 1 December 2026.** Private verification candidate. Production remains at `feb0a9e4f647c3f7249a6ba1df4a110f664fdc13`, ready Netlify deployment `6b0d855a04c27b611f97e354`. Genuine AI acceptance and deployment are pending. This report records source and behavioral evidence independently of live-model verification.
 
+## Personal Gemini activation follow-up
+
+Android testing showed a Scripted demo header and Mock patient labels. Those turns used the demo route. The previous Settings footer could discard a typed or pasted key when Apply Settings was pressed before validation. Its separate validation button listed models and never tested generation. A failure left demo available and the error disappeared when Settings closed. The phone transcript alone does not establish which control was pressed or which error Google returned.
+
+Entering a key now changes the footer to Connect personal key. Both connection controls send a fictional opening question for the selected patient directly to Google's generation endpoint. Activation requires nonempty patient text. Settings displays the generated test reply and attempt count; the workspace displays the active model. A failed connection pauses new responses until reconnection or explicit demo selection. HTTP failures show status and allowlisted provider codes without provider payloads. The treatment-history instruction distinguishes regular medication from self-treatment for the current episode. Existing scripted responses were left alone.
+
+Mobile browser verification uses intercepted Google responses and a dummy credential. A genuine response from the account owner's free-tier key remains necessary to accept this release. Earlier verification results below refer to their respective revisions.
+
 ## December 2 BYOK and interrupted consultations
 
 Before this release the public Settings dialog only offered server-configured Gemini. The published deployment was `6b0d855a04c27b611f97e354` at `feb0a9e`. The personal-key input lived only on candidate `269a198`.

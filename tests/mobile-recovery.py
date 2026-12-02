@@ -70,12 +70,22 @@ def verify(browser, device):
     assert field.get_attribute("type") == "text"
     button("Hide key").click()
     scenario = "invalid"
-    button("Validate and connect").click()
+    button("Connect and test Gemini").click()
     page.get_by_text("Google rejected", exact=False).wait_for()
+    button("Close simulator settings").click()
+    site_posts = []
+    page.on("request", lambda r: site_posts.append(r.method) if r.url.endswith("/api/chat") and r.method == "POST" else None)
+    button("Send standard greeting").click()
+    button("Retry last message").wait_for()
+    assert not site_posts and calls == ["POST"]
+    button("Reset case simulation").click()
+    settings.click()
     field.fill(KEY)
     scenario = "valid"
-    button("Validate and connect").click()
+    button("Connect personal key").click()
     page.get_by_text("Connected · " + MODEL).wait_for()
+    page.get_by_text("Generated test reply: Synthetic reply.").wait_for()
+    assert calls == ["POST", "POST"]
     button("Apply Settings").click()
 
     scenario = "empty"

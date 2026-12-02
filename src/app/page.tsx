@@ -24,6 +24,8 @@ export default function Home() {
   const [showSettings, setShowSettings] = useState(false);
   const [isMockMode, setIsMockMode] = useState(true);
   const [personal] = useState(() => new PersonalGeminiSession());
+  const [connectionIssue, setConnectionIssue] = useState("");
+  const [keyDraft, setKeyDraft] = useState(false);
   const [personalActive, setPersonalActive] = useState(false);
   const [pilotInvite, setPilotInvite] = useState("");
   const [settingsMockMode, setSettingsMockMode] = useState(true);
@@ -228,6 +230,7 @@ export default function Home() {
   };
 
   const handleSaveSettings = (useMock: boolean) => {
+    setConnectionIssue("");
     const selectedMockMode = useMock || (!liveModeEnabled && !personal.connected);
     if (selectedMockMode) { personal.clear(); setPersonalActive(false); }
 
@@ -287,6 +290,7 @@ export default function Home() {
     const currentPatient = PATIENTS[activePatientIndex];
 
     try {
+      if (connectionIssue) throw new Error(connectionIssue);
       let data: unknown;
       if (personalActive && !isMockMode) {
         data = await personal.reply(currentPatient, context, controller.signal);
@@ -401,7 +405,7 @@ export default function Home() {
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600"></span>
                 </span>
                 <span className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 sm:text-xs">
-                  {activeProfile.name} · <span className="sm:hidden">{isMockMode ? "Demo" : "Gemini"}</span><span className="hidden sm:inline">{activeProfile.region}</span>
+                  {activeProfile.name} · <span className="sm:hidden">{connectionIssue ? "Disconnected" : isMockMode ? "Demo" : "Gemini"}</span><span className="hidden sm:inline">{activeProfile.region}</span>
                 </span>
               </div>
             </div>
@@ -414,7 +418,7 @@ export default function Home() {
               aria-label={`Simulation mode: ${isMockMode ? "local mock" : "Gemini"}`}
               className="inline-flex h-2.5 w-2.5 items-center justify-center rounded-full bg-teal-700 ring-2 ring-teal-100 dark:bg-teal-400 dark:ring-teal-950 sm:h-auto sm:w-auto sm:rounded-full sm:border sm:border-teal-200 sm:bg-teal-50 sm:px-2.5 sm:py-1 sm:text-[10px] sm:font-semibold sm:text-teal-800 sm:ring-0 dark:sm:border-teal-900 dark:sm:bg-teal-950/50 dark:sm:text-teal-300"
             >
-              <span className="sr-only sm:not-sr-only">{isMockMode ? "Scripted demo" : personalActive ? "Gemini · your key" : "Gemini pilot"}</span>
+              <span className="sr-only sm:not-sr-only">{connectionIssue ? "Gemini disconnected" : isMockMode ? "Scripted demo" : personalActive ? "Personal Gemini · " + personal.model : "Gemini pilot"}</span>
             </span>
             {/* Session Timer */}
             <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold tabular-nums text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 sm:gap-2 sm:px-3.5">
@@ -438,7 +442,7 @@ export default function Home() {
               ref={settingsTriggerRef}
               onClick={() => {
                 setSettingsMockMode(isMockMode);
-                setShowSettings(true);
+                setKeyDraft(false); setShowSettings(true);
               }}
               className="relative inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-2.5 text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
               title="Simulator settings"
@@ -454,6 +458,8 @@ export default function Home() {
         </div>
       </header>
 
+      {connectionIssue && !showSettings && <p role="alert" className="px-3 text-sm">{connectionIssue} <button type="button" className="underline" onClick={() => handleSaveSettings(true)}>Use scripted demo</button></p>}
+      {personalActive && <p role="status" className="px-3 text-sm font-semibold text-teal-700">Personal Gemini · {personal.model}</p>}
       {/* Main Content Workspace */}
       <main className={`mx-auto flex min-h-0 w-full max-w-[1580px] flex-1 flex-col px-3 py-3 sm:px-5 sm:py-5 ${viewMode === "simulation" ? "overflow-hidden" : "overflow-y-auto"}`}>
         {offline && <p role="status">Offline. Your consultation is saved in this tab. Reconnect to send or retry.</p>}
@@ -465,9 +471,9 @@ export default function Home() {
             <div>
               <span className="block font-semibold">Consultation could not continue</span>
               <p className="mt-0.5">{apiError}</p>
-              {isMockMode === false && (
+              {(!isMockMode || connectionIssue) && (
                 <button
-                  onClick={() => {setSettingsMockMode(isMockMode); setShowSettings(true);}}
+                  onClick={() => {setSettingsMockMode(isMockMode); setKeyDraft(false); setShowSettings(true);}}
                   className="mt-2 text-xs font-semibold text-rose-750 underline"
                 >
                   Change key or switch to demo
@@ -686,8 +692,8 @@ export default function Home() {
             </div>
 
             <div className="space-y-4">
-              <PersonalKeySettings session={personal} onConnect={() => {
-                cancelActiveRequest(); setPersonalActive(true); setIsMockMode(false);
+              <PersonalKeySettings session={personal} patient={activeProfile} onDraft={setKeyDraft} onIssue={setConnectionIssue} onConnect={() => {
+                setConnectionIssue(""); cancelActiveRequest(); setPersonalActive(true); setIsMockMode(false);
                 setSettingsMockMode(false); setPilotInvite(""); setApiError(null);
               }} onRemove={() => {
                 cancelActiveRequest(); personal.clear(); setPersonalActive(false);
@@ -845,11 +851,13 @@ export default function Home() {
                 Cancel
               </button>
               <button
-                disabled={!settingsMockMode && !personalActive && !pilotInvite}
-                onClick={() => handleSaveSettings(settingsMockMode)}
+                type={keyDraft ? "submit" : "button"}
+                form={keyDraft ? "personal-connect" : undefined}
+                disabled={!keyDraft && !settingsMockMode && !personalActive && !pilotInvite}
+                onClick={keyDraft ? undefined : () => handleSaveSettings(settingsMockMode)}
                 className="flex-1 px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition-all shadow-sm shadow-teal-500/10"
               >
-                Apply Settings
+                {keyDraft ? "Connect personal key" : "Apply Settings"}
               </button>
             </div>
           </div>

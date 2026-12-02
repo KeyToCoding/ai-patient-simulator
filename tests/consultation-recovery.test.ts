@@ -4,19 +4,16 @@ import { PersonalGeminiSession } from "../src/frontend/byok";
 import { recentConversation } from "../src/frontend/recentConversation";
 import { validateChatRequest } from "../src/backend/chatValidation";
 import { PATIENTS } from "../src/db/patients";
-import { GEMINI_MODEL_FALLBACKS } from "../src/backend/patientPrompt";
 import type { ChatMessage } from "../src/backend/chatService";
 
-const catalog = () => Response.json({models: GEMINI_MODEL_FALLBACKS.map(m => ({
-  name: "models/" + m, supportedGenerationMethods: ["generateContent"],
-}))});
+const generated = () => Response.json({candidates:[{content:{parts:[{text:"Hello doctor."}]}}]});
 const question: ChatMessage[] = [{sender:"doctor", text:"Kb se ho rha h?"}];
 for (const status of [401, 403, 429, 500]) {
   it("preserves the turn after HTTP " + status + " without automatic retries", async t => {
     const session = new PersonalGeminiSession();
     let requests = 0;
-    t.mock.method(globalThis, "fetch", async () => ++requests === 1 ? catalog() : new Response(null,{status}));
-    await session.connect("synthetic", new AbortController().signal);
+    t.mock.method(globalThis, "fetch", async () => ++requests === 1 ? generated() : new Response(null,{status}));
+    await session.connect("synthetic", new AbortController().signal,PATIENTS[0]);
     await assert.rejects(session.reply(PATIENTS[0], question, new AbortController().signal));
     assert.equal(requests, 2);
     assert.equal(question[0].text, "Kb se ho rha h?");
@@ -24,9 +21,9 @@ for (const status of [401, 403, 429, 500]) {
 }
 it("recovers from a transient gateway error and reports an empty reply", async t => {
   const session = new PersonalGeminiSession(), signal = new AbortController().signal;
-  const responses = [catalog(), new Response(null,{status:503}), Response.json({candidates:[]})];
+  const responses = [generated(), new Response(null,{status:503}), Response.json({candidates:[]})];
   t.mock.method(globalThis, "fetch", async () => responses.shift());
-  await session.connect("synthetic", signal);
+  await session.connect("synthetic", signal,PATIENTS[0]);
   await assert.rejects(session.reply(PATIENTS[0],question,signal), /no patient reply/);
   assert.equal(session.attemptCount,3);
 });
@@ -54,16 +51,16 @@ it("bounds a stalled connection and accepts a replacement key after timeout", as
       deadline.abort();
     });
   });
-  await assert.rejects(session.connect("fixture",signal), /timed out/);
+  await assert.rejects(session.connect("fixture",signal,PATIENTS[0]), /timed out/);
   assert.equal(session.connected,false);
   transport.mock.restore();
-  t.mock.method(globalThis,"fetch",async () => catalog());
-  await session.connect("replacement-fixture",signal);
+  t.mock.method(globalThis,"fetch",async () => generated());
+  await session.connect("replacement-fixture",signal,PATIENTS[0]);
   assert.equal(session.connected,true);
 });
-it("rejects a project without an available generation model", async t => {
+it("refuses to connect on model metadata without generated text", async t => {
   const session = new PersonalGeminiSession();
   t.mock.method(globalThis,"fetch",async () => Response.json({models:[{name:"models/other"}]}));
-  await assert.rejects(session.connect("fixture",new AbortController().signal), /no supported/);
+  await assert.rejects(session.connect("fixture",new AbortController().signal,PATIENTS[0]), /no patient reply/);
   assert.equal(session.connected,false);
 });
