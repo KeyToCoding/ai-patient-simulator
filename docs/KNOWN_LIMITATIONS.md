@@ -28,6 +28,6 @@
 ## Deployment and verification
 
 - The existing Netlify site is mapped to `KeyToCoding/ai-patient-simulator`, with production branch `main`; current build settings are recorded in [deployment readiness](./DEPLOYMENT_READINESS.md).
-- The corrected local release branch and documentation updates have not been pushed, merged, or deployed. No production settings were changed.
+- A successful local build or deploy preview does not prove that the current production deployment is healthy or uses the latest source commit. Verify the deployed commit and status in the Netlify dashboard after each release.
 - The accepted Gemini conversation was manually verified by the user before this documentation phase. This work made zero genuine Gemini requests.
 - No formal clinical validation, formal accessibility audit, penetration test, or third-party security certification is claimed.

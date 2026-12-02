@@ -1,5 +1,7 @@
 # Local Restoration and Release Preparation Report
 
+**Snapshot:** 2026-12-03, before the authorized GitHub release. This records the local restoration and pre-release state at that time; use the live GitHub and Netlify pages for subsequent publication and deployment status.
+
 ## Current status
 
 The application functionality is accepted by the user. Personal Gemini conversations were manually verified by the user before this documentation phase. **No genuine Gemini requests were made for this work.**
@@ -8,7 +10,7 @@ The application functionality is accepted by the user. Personal Gemini conversat
 - Local application: <http://127.0.0.1:3994>.
 - Personal Gemini integration, selected model configuration, prompts, and conversation behavior were not changed during this documentation work.
 - The source subtree was unchanged by the documentation edits; its pre-documentation Git tree object is `5163a25b53a1f9bba2862e376b7a483b5f24b614`.
-- No push, merge, production setting change, or deployment was performed.
+- At the time of this snapshot, no push, merge, production setting change, or deployment had been performed.
 
 The existing verified checkpoints and the original ZIP remain preserved. The pre-attribution backup branch `backup/restoration-local-ai-patient-pre-attribution-20261202-2329` remains available at `2ff911f73bcd3e1562438d3d2226ddd25aceca3c`. The prior full source digest before and after the authorized unpublished-attribution correction was `eece744832f098f5bc2f7176c631fa9eafed3603`.
 
@@ -51,27 +53,20 @@ The report and screenshot files are documentation assets; application source and
 
 ## Git authorship and published attribution
 
-- Repository-local Git identity was verified against the `KeyToCoding` GitHub account before the authorized local correction. Global Git configuration was not changed.
-- A recoverable backup branch was created before correcting the unpublished local history. The placeholder author/committer metadata in the unpublished `8b5e49e` line was corrected when rebasing the local work onto `origin/verification/mobile-byok-recovery` at `caf54102cfd06df979cd50a8e6f4dcb6925ae9a0`.
-- Current restoration commits are `bcbd9f2d0f9814d46240655ea7d8a5d7eed22b8e` and `b407b30025fa0a84123f5be0e5bbd594c2425653`, followed by this documentation-only commit. The first corrected local commit retained its pre-existing Copilot co-author trailer; the second has no AI co-author trailer. No new trailer is added by this documentation work.
+- Repository-local Git identity was verified against the `KeyToCoding` GitHub account before the authorized local correction. The configured identity is Kartikey Vishwakarma with the verified GitHub noreply address; global Git configuration was not changed.
+- Recoverable backup branches were preserved before correcting unpublished local history. Published history was not rewritten. Existing historical co-author metadata was not removed, and no unnecessary AI trailer was added to the documentation commit.
 - GitHub currently associates published commits `7d30baf` and `8afd7b0` with `renoschubert`, although their raw author/committer email metadata uses a placeholder and each includes a Copilot co-author trailer. The available evidence does not establish whether this resulted from incorrect Git configuration or reflects a genuine contribution. Existing published attribution is preserved and must not be rewritten or force-pushed.
 - The public contributors view previously showed both `KeyToCoding` and `renoschubert`. Future attribution after an approved PR merge is expected to recognize the verified Kartikey author identity on the corrected local commits; GitHub's eventual contributor display and Copilot co-author recognition are not verified until those commits are published and merged.
 - Any published-attribution correction should first be discussed with the attributed contributor and, if a demonstrable GitHub account-mapping error remains, handled without rewriting published commit history. Do not remove legitimate contributor credit.
 
 ## Project history and ownership
 
-The project originated in Kartikey Vishwakarma's AI and Healthcare research work at IIIT Naya Raipur. This is an author-provided project-history acknowledgement, not institutional endorsement, clinical validation, or a claim of published findings.
+The project originated from Kartikey Vishwakarma's AI and Healthcare research internship at IIIT Naya Raipur, focusing on AI-powered virtual patient simulation and multilingual clinical consultation practice. This is an author-provided project-history acknowledgement, not institutional endorsement, clinical validation, or a claim of published findings.
 
 **Original author and maintainer: Kartikey Vishwakarma.** AI-assisted development does not change project ownership or maintainer attribution.
 
 ## Netlify mapping and proposed release
 
-The existing [production site](https://aipatient.netlify.app) is connected to `KeyToCoding/ai-patient-simulator`. The current dashboard snapshot reports Next.js, base `/`, build command `npm run build`, publish directory `.next`, functions directory `netlify/functions`, and production branch `main`. PR deploy previews are enabled and untrusted previews require approval. No setting was changed; the local branch has not been deployed.
+The existing [production site](https://aipatient.netlify.app) is connected to `KeyToCoding/ai-patient-simulator`. The current dashboard snapshot reports Next.js, base `/`, build command `npm run build`, publish directory `.next`, functions directory `netlify/functions`, and production branch `main`. PR deploy previews are enabled and untrusted previews require approval. No setting was changed. The deployment workflow and recorded configuration are documented in [deployment readiness](./DEPLOYMENT_READINESS.md); verify subsequent deployment state in the live Netlify dashboard.
 
-The public GitHub repository currently has no About description, website, or topics. Suggested metadata, not applied:
-
-- **Description:** Bilingual AI clinical-patient simulator for practicing structured history taking with fictional cases, Gemini BYOK, browser speech, and transparent educational feedback.
-- **Website:** `https://aipatient.netlify.app`
-- **Topics:** `clinical-simulation`, `medical-education`, `ai-patient-simulator`, `bilingual`, `hinglish`, `gemini-api`, `nextjs`, `typescript`, `web-speech-api`.
-
-After explicit approval, update PR #1 from the local branch, review GitHub checks and the Netlify deploy preview, and merge only after separate approval. The existing Git-connected workflow on `main` should then produce the production deployment. See [deployment readiness](./DEPLOYMENT_READINESS.md) for the exact proposed commands. No push, merge, or deployment has been run.
+This report captures release-preparation facts and does not replace the live repository About section, pull-request status, deployment status, or final release handoff. The authorized release uses the existing pull request and Git-connected Netlify workflow; no force-push, published-history rewrite, branch deletion, or direct production deploy is permitted.

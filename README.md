@@ -1,8 +1,8 @@
 <div align="center">
 
-# Clinical Simulation Suite
+# AI Clinical Patient Simulator
 
-**A bilingual AI patient simulator for practicing structured clinical interviews with fictional cases.**
+**Clinical Simulation Suite** is a bilingual, browser-based patient simulator for practicing structured clinical interviews with fictional cases.
 
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev/)
@@ -25,6 +25,7 @@
 - [Technology and repository layout](#technology-and-repository-layout)
 - [Run locally](#run-locally)
 - [Use Personal Gemini](#use-personal-gemini)
+- [Testing and reliability](#testing-and-reliability)
 - [Educational feedback and reports](#educational-feedback-and-reports)
 - [Privacy and security](#privacy-and-security)
 - [Known limitations](#known-limitations)
@@ -33,7 +34,7 @@
 
 ## Project overview
 
-Clinical Simulation Suite is a browser-based learning environment for practicing patient-centred history taking. Learners can work through 15 fictional cases, consult in English, Hindi, or informal Hinglish, and review a transcript with transparent educational indicators.
+The simulator provides a low-risk educational space to rehearse patient-centred history taking and communication without involving real patients. Learners can work through 15 fictional cases, consult in English, Hindi, or informal Hinglish, and review a transcript with transparent educational indicators. The project is for practice and demonstration; it does not claim measured improvements in clinical performance.
 
 The application offers a local scripted mode that requires no provider key, plus an optional Personal Gemini mode using a learner's own Google AI Studio key. Patient selection, simulated charts, the consultation timer, speech controls, completion review, and JSON report download are available in the local application.
 
@@ -98,7 +99,62 @@ The previews below were captured from the local application using fictional data
 
 ## Architecture and conversation flow
 
-The Personal Gemini key is used by the browser to call Google's fixed HTTPS API endpoint directly. Scripted demo requests use the same-origin Next.js route. An optional server-key Gemini path exists but is disabled unless explicitly enabled by server configuration.
+Personal Gemini is a browser-to-Google connection. The key stays temporarily in browser memory and is sent directly to Google's fixed HTTPS endpoint; it does not pass through the application server. Scripted demo requests use the same-origin Next.js route. An optional server-key Gemini path exists but is disabled by default.
+
+```mermaid
+flowchart LR
+    learner([Student or application user])
+
+    subgraph browser[Browser]
+        next[Next.js frontend]
+        workspace[Clinical Simulation Suite workspace]
+        directory[Patient case directory<br/>15 fictional cases]
+        state[Conversation state<br/>recent context bounded]
+        settings[Personal Gemini Settings<br/>masked key field]
+        byok[Browser Gemini integration<br/>key held temporarily in memory]
+        recovery[Model fallback, timeout,<br/>cancellation, and error recovery]
+        demo[Scripted demo mode]
+        speech[Speech recognition<br/>and speech synthesis]
+        assessment[Local six-area<br/>educational assessment]
+        report[Consultation report generation]
+        export[Local JSON report export]
+        next --> workspace
+        workspace --> directory
+        workspace --> state
+        workspace --> settings
+        workspace --> speech
+        workspace --> assessment
+        assessment --> report --> export
+        settings --> byok --> recovery
+    end
+
+    subgraph server[Next.js application server]
+        route[Same-origin POST /api/chat]
+        validation[Request validation]
+        mock[Local scripted response service]
+        optional[Optional server-key Gemini<br/>disabled by default]
+        route --> validation
+        validation --> mock
+        validation -. "only when explicitly enabled" .-> optional
+    end
+
+    google[Google Gemini API]
+
+    learner --> next
+    recovery -->|"Direct HTTPS request<br/>x-goog-api-key header"| google
+    google -->|"Generated reply or provider error"| recovery
+    next -->|"Only when learner selects demo"| demo
+    demo --> route
+    mock -->|"Scripted reply marked isMock"| demo
+    optional --> google
+```
+
+### Conversation workflow
+
+1. Select a fictional case. To use Personal Gemini, enter a key in Settings and confirm the intended Google project's request budget and billing settings before choosing **Connect and test Gemini**.
+2. The browser sends the test prompt and later bounded conversation context directly to Google. A successful non-empty reply activates Personal Gemini and displays the model used.
+3. Eligible transient errors use bounded retries/model fallback. Other provider errors remain visible; a failed AI response never silently becomes a scripted reply. Scripted mode is used only when explicitly selected.
+4. On completion, the browser computes educational indicators from doctor messages and prepares a local JSON report for download. Assessment does not call Gemini.
 
 - [System architecture diagram](./docs/SYSTEM_ARCHITECTURE.md)
 - [AI conversation sequence diagram](./docs/AI_CONVERSATION_FLOW.md)
@@ -156,6 +212,19 @@ The non-secret request-attempt counter is stored in `sessionStorage` and scoped 
 
 An optional shared server-side Gemini mode is disabled by default. It requires explicit server configuration and a server-side key; the browser-entered Personal Gemini key is never used as that credential.
 
+## Testing and reliability
+
+The restored application previously passed 59 automated tests, ESLint, TypeScript checking, and a production build. These checks were not repeated for the documentation-only release changes. The test suite uses synthetic or injected provider responses; no genuine Gemini request is part of automated verification.
+
+```bash
+npm test
+npm run lint
+npx tsc --noEmit
+npm run build
+```
+
+Conversation reliability includes bounded recent context, request timeouts, cancellation, retry of a saved doctor message, bounded retry/model fallback, and explicit provider errors. A local browser regression harness blocks external requests; it does not test a live Gemini key or consume provider quota.
+
 ## Educational feedback and reports
 
 Feedback is computed locally from **doctor messages**, not patient replies:
@@ -193,13 +262,13 @@ See [the full limitations list](./docs/KNOWN_LIMITATIONS.md).
 
 ## Deployment
 
-The existing production website is [aipatient.netlify.app](https://aipatient.netlify.app). The verified Netlify site is connected to this GitHub repository, uses Next.js, builds with `npm run build`, publishes `.next`, and deploys `main` as its production branch. Pull-request deploy previews are enabled; untrusted deploys require approval. The local release branch has not been pushed or deployed.
+The production website is [aipatient.netlify.app](https://aipatient.netlify.app). The existing Netlify site is connected to this GitHub repository, uses the Next.js runtime, builds with `npm run build`, publishes `.next`, and deploys `main` as its production branch. Pull-request deploy previews are enabled; untrusted deploys require approval.
 
-After explicit release approval, update the source branch of PR #1, review its checks and Netlify preview, and merge only after separate approval. A merge to `main` triggers the existing Git-connected production workflow. Do not use a direct production deploy command. See [deployment readiness and release steps](./docs/DEPLOYMENT_READINESS.md).
+Release changes should go through a reviewed pull request and verified Netlify preview. Merging to `main` triggers the existing Git-connected production workflow; avoid duplicate manual production deploys. See [deployment configuration and release steps](./docs/DEPLOYMENT_READINESS.md).
 
 ## Research context and author
 
-The project originated in **Kartikey Vishwakarma's AI and Healthcare research work at IIIT Naya Raipur**. This is project-history acknowledgement only; it does not imply institutional endorsement, clinical validation, or published research findings.
+This project originated from **Kartikey Vishwakarma's AI and Healthcare research internship at IIIT Naya Raipur**, focusing on AI-powered virtual patient simulation and multilingual clinical consultation practice. This acknowledges project background only; it does not imply institutional endorsement, clinical validation, or published research findings.
 
 **Original author and maintainer: Kartikey Vishwakarma**
 
