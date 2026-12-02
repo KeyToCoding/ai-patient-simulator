@@ -1,5 +1,6 @@
 "use client";
 
+import { recentConversation } from "@/frontend/recentConversation";
 import { PersonalGeminiSession } from "@/frontend/byok";
 import PersonalKeySettings from "@/frontend/components/PersonalKeySettings";
 import React, { useState, useEffect, useRef } from "react";
@@ -31,6 +32,15 @@ export default function Home() {
   >("checking");
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
+
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
 
   // Dynamic Case Management
   const [activePatientIndex, setActivePatientIndex] = useState<number>(0);
@@ -254,9 +264,9 @@ export default function Home() {
     return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   };
 
-  const handleSendMessage = async (text: string): Promise<boolean> => {
+  const handleSendMessage = async (text: string, retry = false): Promise<boolean> => {
     const trimmedText = text.trim();
-    if (!trimmedText || requestInFlightRef.current) return false;
+    if (!trimmedText || requestInFlightRef.current || (!retry && messages.at(-1)?.sender === "doctor")) return false;
 
     requestInFlightRef.current = true;
     const generation = ++requestGenerationRef.current;
@@ -268,7 +278,10 @@ export default function Home() {
       text: trimmedText,
       timestamp: new Date(),
     };
-    const updatedMessages = [...messages, docMessage];
+    const updatedMessages = retry ? messages : [...messages, docMessage];
+    setMessages(updatedMessages);
+    const context = recentConversation(updatedMessages);
+    const deadline = window.setTimeout(() => controller.abort("timeout"), 55_000);
     setIsTyping(true);
     setApiError(null);
     const currentPatient = PATIENTS[activePatientIndex];
@@ -276,7 +289,7 @@ export default function Home() {
     try {
       let data: unknown;
       if (personalActive && !isMockMode) {
-        data = await personal.reply(currentPatient, updatedMessages, controller.signal);
+        data = await personal.reply(currentPatient, context, controller.signal);
       } else {
         const response = await fetch("/api/chat", {
           method: "POST",
@@ -288,7 +301,7 @@ export default function Home() {
           body: JSON.stringify({
             mode: isMockMode ? "mock" : "live",
             patientId: currentPatient.id,
-            messages: updatedMessages.map((m) => ({
+            messages: context.map((m) => ({
               sender: m.sender,
               text: m.text,
             })),
@@ -312,7 +325,7 @@ export default function Home() {
         typeof data !== "object" ||
         data === null ||
         !("text" in data) ||
-        typeof data.text !== "string" ||
+        typeof data.text !== "string" || !data.text.trim() ||
         !("isMock" in data) ||
         typeof data.isMock !== "boolean"
       ) {
@@ -322,6 +335,7 @@ export default function Home() {
         throw new Error("The response mode did not match the selected mode. Try again.");
       }
       if (requestGenerationRef.current !== generation) return false;
+      controller.signal.throwIfAborted();
 
       const patientMessage: Message = {
         id: `pat_${Date.now()}_${++messageIdRef.current}`,
@@ -334,14 +348,14 @@ export default function Home() {
       return true;
     } catch (error) {
       if (requestGenerationRef.current !== generation) return false;
-      if (error instanceof Error && error.name === "AbortError") return false;
-      setApiError(
-        error instanceof Error
-          ? error.message
-          : "The consultation could not be completed. Check your connection and try again.",
-      );
+
+      let reason = error instanceof Error ? error.message : "The consultation could not be completed.";
+      if (controller.signal.aborted) reason = "The response timed out. Your message is saved.";
+      else if (error instanceof TypeError) reason = "Connection interrupted. Reconnect and retry your message.";
+      setApiError(reason);
       return false;
     } finally {
+      window.clearTimeout(deadline);
       if (requestGenerationRef.current === generation) {
         requestInFlightRef.current = false;
         requestControllerRef.current = null;
@@ -387,7 +401,7 @@ export default function Home() {
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600"></span>
                 </span>
                 <span className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 sm:text-xs">
-                  {activeProfile.name} · {activeProfile.region}
+                  {activeProfile.name} · <span className="sm:hidden">{isMockMode ? "Demo" : "Gemini"}</span><span className="hidden sm:inline">{activeProfile.region}</span>
                 </span>
               </div>
             </div>
@@ -426,12 +440,12 @@ export default function Home() {
                 setSettingsMockMode(isMockMode);
                 setShowSettings(true);
               }}
-              className="relative rounded-lg border border-slate-200 bg-white p-2.5 text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+              className="relative inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-2.5 text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
               title="Simulator settings"
               aria-label="Open simulator settings"
               aria-haspopup="dialog"
             >
-              <Settings className="h-4 w-4" aria-hidden="true" />
+              <Settings className="h-4 w-4" aria-hidden="true" /> Settings
               {(isMockMode || activePatientIndex !== 0) && (
                 <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-amber-500 dark:border-slate-900" aria-hidden="true"></span>
               )}
@@ -442,6 +456,9 @@ export default function Home() {
 
       {/* Main Content Workspace */}
       <main className={`mx-auto flex min-h-0 w-full max-w-[1580px] flex-1 flex-col px-3 py-3 sm:px-5 sm:py-5 ${viewMode === "simulation" ? "overflow-hidden" : "overflow-y-auto"}`}>
+        {offline && <p role="status">Offline. Your consultation is saved in this tab. Reconnect to send or retry.</p>}
+        {isTyping && <button type="button" className="self-end rounded-lg border px-3 py-2" onClick={() => { cancelActiveRequest(); setApiError("Response canceled. Your message is saved."); }}>Cancel pending response</button>}
+        {!isTyping && messages.at(-1)?.sender === "doctor" && viewMode === "simulation" && <button type="button" disabled={offline} className="self-end rounded-lg border px-3 py-2" onClick={() => void handleSendMessage(messages[messages.length - 1].text, true)}>Retry last message</button>}
         {apiError && (
           <div role="alert" className="mb-3 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/30 dark:text-rose-200 sm:mb-4 sm:p-4">
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
@@ -450,10 +467,10 @@ export default function Home() {
               <p className="mt-0.5">{apiError}</p>
               {isMockMode === false && (
                 <button
-                  onClick={() => setShowSettings(true)}
+                  onClick={() => {setSettingsMockMode(isMockMode); setShowSettings(true);}}
                   className="mt-2 text-xs font-semibold text-rose-750 underline"
                 >
-                  Review live-mode settings
+                  Change key or switch to demo
                 </button>
               )}
             </div>
@@ -609,6 +626,7 @@ export default function Home() {
                 <ChatInterface
                   key={activeProfile.id}
                   messages={messages}
+                  awaitingRetry={!isTyping && messages.at(-1)?.sender === "doctor"}
                   onSendMessage={handleSendMessage}
                   isTyping={isTyping}
                   onCompleteSimulation={handleCompleteSimulation}
@@ -668,6 +686,13 @@ export default function Home() {
             </div>
 
             <div className="space-y-4">
+              <PersonalKeySettings session={personal} onConnect={() => {
+                cancelActiveRequest(); setPersonalActive(true); setIsMockMode(false);
+                setSettingsMockMode(false); setPilotInvite(""); setApiError(null);
+              }} onRemove={() => {
+                cancelActiveRequest(); personal.clear(); setPersonalActive(false);
+                setIsMockMode(true); setSettingsMockMode(true); setApiError(null);
+              }} />
               {/* Patient Case Selector */}
               <div className="space-y-1.5">
                 <label htmlFor="settings-patient" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
@@ -716,13 +741,6 @@ export default function Home() {
                 </span>
               </div>
 
-              <PersonalKeySettings session={personal} onConnect={() => {
-                cancelActiveRequest(); setPersonalActive(true); setIsMockMode(false);
-                setSettingsMockMode(false); setPilotInvite(""); setApiError(null);
-              }} onRemove={() => {
-                cancelActiveRequest(); personal.clear(); setPersonalActive(false);
-                setIsMockMode(true); setSettingsMockMode(true); setApiError(null);
-              }} />
               {/* API Mode Toggle */}
               <div className="space-y-1.5">
                 <div role="group" aria-label="Simulation mode" className="grid grid-cols-2 gap-2">

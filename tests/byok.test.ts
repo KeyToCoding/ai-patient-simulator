@@ -16,7 +16,7 @@ it("isolates personal keys, validates without generation, and falls back only af
     assert.equal(init.redirect,"error");
     assert.equal(init.cache,"no-store");
     calls.push(input);
-    if (calls.length === 1) return Response.json({models:[{}]});
+    if (calls.length === 1) return Response.json({models:["gemini-3.8-flash","gemini-3.5-flash-lite"].map(m => ({name:"models/"+m,supportedGenerationMethods:["generateContent"]}))});
     if (calls.length === 2) return new Response(null,{status:404});
     const body=JSON.parse(String(init.body));
     assert.deepEqual(body.contents.map((c:{role:string})=>c.role),["user","model","user"]);
@@ -36,7 +36,7 @@ it("isolates personal keys, validates without generation, and falls back only af
 
 it("stops requests on quota exhaustion and suppresses provider error content",async t=>{
   let n=0;
-  t.mock.method(globalThis,"fetch",async()=>++n===1?Response.json({models:[{}]}):Response.json({error:"private provider detail"},{status:429}));
+  t.mock.method(globalThis,"fetch",async()=>++n===1?Response.json({models:["gemini-3.8-flash","gemini-3.5-flash-lite"].map(m => ({name:"models/"+m,supportedGenerationMethods:["generateContent"]}))}):Response.json({error:"private provider detail"},{status:429}));
   const session=new PersonalGeminiSession(),signal=new AbortController().signal;
   await session.connect("test-budget-only",signal);
   const send=()=>session.reply(PATIENTS[0],[{sender:"doctor",text:"Hello"}],signal);

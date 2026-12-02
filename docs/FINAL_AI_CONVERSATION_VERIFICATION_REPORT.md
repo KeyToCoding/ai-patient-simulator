@@ -1,6 +1,20 @@
 # AI conversation verification
 
-**Release decision, 1 December 2026.** Private verification candidate. Production remains at `feb0a9e4f647c3f7249a6ba1df4a110f664fdc13`, ready Netlify deployment `6b0d855a04c27b611f97e354`. Genuine AI acceptance and deployment are pending. This report records source and behavioral evidence independently of live-model verification.
+**Historical release decision, 1 December 2026.** Private verification candidate. Production remains at `feb0a9e4f647c3f7249a6ba1df4a110f664fdc13`, ready Netlify deployment `6b0d855a04c27b611f97e354`. Genuine AI acceptance and deployment are pending. This report records source and behavioral evidence independently of live-model verification.
+
+## December 2 BYOK and interrupted consultations
+
+Before this release the public Settings dialog only offered server-configured Gemini. The published deployment was `6b0d855a04c27b611f97e354` at `feb0a9e`. The personal-key input lived only on candidate `269a198`.
+
+The frontend submitted the entire conversation to a validator limited to 40 messages, 32,000 characters and a 64 KiB request body. Question 21 in a normal alternating chat therefore failed, and repeated submission with the same history failed again. The site endpoint had no client deadline, while the UI committed the student's message only on success. These are reproducible causes of interruptions. There was no trace identifying the precise cause of any individual user's interruption.
+
+The new Settings button has a visible label. Its first section accepts ordinary paste, masks the key, supports show/hide, validates Google model metadata, names the selected model and removes the key. Requests use the user's tab memory and the Google API header. The student can retry the saved turn, cancel, replace a key or explicitly switch to demo. The chat request sends recent history within the validator limits while the report retains the full in-tab consultation. Older turns may fall outside model context. The consultation deadline is 55 seconds, with 20 seconds per Google attempt. Missing models can fall back; explicit gateway failures use at most two backoff retries per model. Authentication failures, quota limits and ambiguous network failures do not trigger automatic retries.
+
+Verification on the production build included 50 passing automated tests, lint, TypeScript, build, diff checks and a production dependency audit with zero reported vulnerabilities. A Chromium Pixel 7 emulation completed 22 demo exchanges per patient (330 replies). A separate intercepted Google flow checked clipboard paste, show/hide, invalid and replacement keys, model display, empty and interrupted replies, cancel, retry, duplicate suppression, switching patients while pending, removal, website request inspection and browser storage. Developer fixtures also exercised HTTP 401/403/429/500/503, unavailable models, timeout and multilingual history bounds. Physical Android keyboard and long-press UI are unverified.
+
+No genuine provider attempt was made during these release checks. One previous phone connection attempt counts against the authorized 60; 59 remain before live acceptance. The screenshot recorded no patient reply. The user's paid-usage allowance is zero. An actual Google generation is still required to assess natural conversation. Shared access stays disabled. The backup branch and Netlify reference above allow restoration without resetting Git history.
+
+Changes since the candidate are in `src/app/page.tsx`, `src/frontend/byok.ts`, `src/frontend/recentConversation.ts`, the `ChatInterface` and `PersonalKeySettings` components, and the three verification files `tests/byok.test.ts`, `tests/consultation-recovery.test.ts` and `tests/mobile-recovery.py`.
 
 ## Production failure and architecture
 
